@@ -1,0 +1,33 @@
+{
+  "name": "codex-connect-workbuddy",
+  "version": "0.1.0",
+  "description": "把本机已登录的 WorkBuddy 模型接入 Codex（非官方，自行承担账号风险）",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "bin": {
+    "codex-connect-workbuddy": "src/server.mjs"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "doctor": "node src/doctor.mjs",
+    "test": "node --test test/"
+  },
+  "files": [
+    "src",
+    "skills",
+    "scripts",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "codex",
+    "workbuddy",
+    "codebuddy",
+    "deepseek-harness",
+    "model-provider",
+    "openai-responses"
+  ]
+}

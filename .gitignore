@@ -1,0 +1,5 @@
+node_modules/
+*.log
+_srv.log
+_srv.err
+.DS_Store
