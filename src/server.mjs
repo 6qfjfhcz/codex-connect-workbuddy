@@ -9,6 +9,7 @@
 import http from 'node:http';
 import { loadCredentials } from './creds.mjs';
 import { chatStream, CLIENT_VERSION } from './upstream.mjs';
+import { fetchCredits } from './credits.mjs';
 import { responsesToChat, buildResponseObject, createStream } from './translate.mjs';
 
 const PORT = Number(process.env.PORT ?? 8799);
@@ -124,6 +125,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && path === '/v1/responses') {
       const body = await readBody(req);
       return await handleResponses(req, res, body);
+    }
+
+    if (req.method === 'GET' && path === '/credits') {
+      const credential = await loadCredentials();
+      const credits = await fetchCredits(credential);
+      return json(res, 200, credits);
     }
 
     if (req.method === 'POST' && path === '/refresh') {
