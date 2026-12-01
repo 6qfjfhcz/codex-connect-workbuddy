@@ -7,22 +7,25 @@
  */
 
 import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+
 import { loadCredentials } from './creds.mjs';
 import { chatStream, CLIENT_VERSION } from './upstream.mjs';
-import { fetchCredits } from './credits.mjs';
+import { fetchCredits, formatSummary } from './credits.mjs';
+import { fetchCheckinStatus, claimCheckin } from './checkin.mjs';
+import { catalogPath } from './catalog.mjs';
+import { listPool, withFailover, ensureFresh, importFromDesktop, POOL_HOME } from './pool.mjs';
 import { responsesToChat, buildResponseObject, createStream } from './translate.mjs';
 
 const PORT = Number(process.env.PORT ?? 8799);
 const HOST = '127.0.0.1';
 const DEFAULT_MODEL = process.env.WORKBUDDY_MODEL ?? 'auto';
 
-/** 模型列表：Codex 目前不请求这个接口，但留着方便别人接（curl / 其它客户端）。 */
-const MODELS = [
-  { id: 'auto', object: 'model', created: 0, owned_by: 'workbuddy' },
-  { id: 'glm-5.4', object: 'model', created: 0, owned_by: 'workbuddy' },
-  { id: 'deepseek-v4-pro', object: 'model', created: 0, owned_by: 'workbuddy' },
-  { id: 'deepseek-v4-flash', object: 'model', created: 0, owned_by: 'workbuddy' },
-  { id: 'minimax-m2.7', object: 'model', created: 0, owned_by: 'workbuddy' },
+/** 目录文件读不到时的兜底，保证 /v1/models 永远有东西返回。 */
+const FALLBACK_MODELS = [
+  { id: 'auto', display_name: 'auto' },
+  { id: 'glm-5.4', display_name: 'GLM-5.4 x0.69' },
+  { id: 'deepseek-v4-pro', display_name: 'DeepSeek V4 Pro' },
 ];
 
 function readBody(req) {
@@ -53,6 +56,30 @@ function flatten(messages) {
   return messages.map((m) => (typeof m.content === 'string' ? m.content : '')).join('\n');
 }
 
+async function readModels() {
+  try {
+    const parsed = JSON.parse(await readFile(catalogPath(), 'utf8'));
+    const models = Array.isArray(parsed?.models) ? parsed.models : [];
+    if (models.length > 0) {
+      return models
+        .filter((m) => m?.slug && m.visibility !== 'hide')
+        .map((m) => ({
+          id: m.slug,
+          object: 'model',
+          created: 0,
+          owned_by: 'workbuddy',
+          display_name: m.display_name ?? m.slug,
+          context_window: m.context_window,
+          max_context_window: m.max_context_window,
+          input_modalities: m.input_modalities,
+        }));
+    }
+  } catch {
+    /* 落到兜底列表 */
+  }
+  return FALLBACK_MODELS.map((m) => ({ id: m.id, object: 'model', created: 0, owned_by: 'workbuddy', display_name: m.display_name }));
+}
+
 async function handleResponses(req, res, body) {
   const wantsStream = body.stream === true;
   const id = `resp_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -62,36 +89,94 @@ async function handleResponses(req, res, body) {
   const model = chatBody.model;
   const promptText = flatten(chatBody.messages);
 
-  const credential = await loadCredentials();
-
-  if (!wantsStream) {
-    const result = await chatStream(chatBody, credential);
-    return json(res, 200, buildResponseObject({ id, model, text: result.text, toolCalls: result.toolCalls, createdAt, promptText }));
+  if (process.env.CCB_LOG_TOOLS === '1') {
+    const names = (Array.isArray(body.tools) ? body.tools : []).map((t) => t?.name ?? '?');
+    console.warn(`[ccb] 本次请求工具 ${names.length} 个：${names.join(', ')}`);
+  }
+  if (process.env.CCB_LOG_TOOLS === '2') {
+    const mcpTool = (Array.isArray(body.tools) ? body.tools : []).find((t) => String(t?.name ?? '').startsWith('mcp__'));
+    console.warn(`[ccb] mcp 工具定义：${JSON.stringify(mcpTool).slice(0, 2000)}`);
   }
 
-  res.writeHead(200, {
-    'Content-Type': 'text/event-stream; charset=utf-8',
-    'Cache-Control': 'no-cache, no-transform',
-    Connection: 'keep-alive',
-    'X-Accel-Buffering': 'no',
-  });
+  let stream;
+  let headersSent = false;
 
-  const write = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-  const stream = createStream({ id, model, createdAt, write });
-  stream.start();
+  const startStream = () => {
+    if (headersSent) return;
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    const write = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    stream = createStream({ id, model, createdAt, write });
+    stream.start();
+    headersSent = true;
+  };
 
   try {
-    const result = await chatStream(chatBody, credential, {
-      onDelta: (d) => {
-        if (d.type === 'text') stream.delta(d.text);
+    const result = await withFailover(
+      async (credential) => {
+        if (!wantsStream) {
+          return { mode: 'json', ...(await chatStream(chatBody, credential)) };
+        }
+
+        let emitted = false;
+        try {
+          const upstream = await chatStream(chatBody, credential, {
+            onDelta: (d) => {
+              if (d.type !== 'text') return;
+              startStream();
+              stream.delta(d.text);
+              emitted = true;
+            },
+          });
+          startStream(); // 有些回答没有正文（只有工具调用），这里补一次
+          stream.finish(upstream.toolCalls, promptText);
+          return { mode: 'stream' };
+        } catch (error) {
+          // 已经往客户端写过字了就不能换号重放，否则会重复输出。
+          if (emitted) error.partial = true;
+          throw error;
+        }
       },
-    });
-    stream.finish(result.toolCalls, promptText);
+      {
+        onFailover: ({ from, error, next }) => {
+          console.warn(`[ccb] 换号：${from.nickname ?? from.uid} 失败（${error.message}）${next ? ` → ${next.nickname ?? next.uid}` : ''}`);
+        },
+      },
+    );
+
+    if (result.mode === 'json') {
+      return json(res, 200, buildResponseObject({ id, model, text: result.text, toolCalls: result.toolCalls, createdAt, promptText }));
+    }
+    res.end();
   } catch (error) {
-    // 状态行已经发出去了，错误只能写在流里。
-    stream.fail(String(error?.message ?? error));
+    if (headersSent) {
+      stream.fail(String(error?.message ?? error));
+      res.end();
+      return;
+    }
+    return json(res, 502, { error: { message: String(error?.message ?? error), type: 'upstream_error' } });
   }
-  res.end();
+}
+
+async function poolSummary() {
+  const pool = await listPool();
+  return {
+    count: pool.length,
+    accounts: pool.map((a) => ({
+      uid: a.uid,
+      nickname: a.nickname,
+      domain: a.domain,
+      source: a.source,
+      expiresAt: a.expiresAt ? new Date(a.expiresAt).toISOString() : undefined,
+      cooldownUntil: (a.cooldownUntil ?? 0) > Date.now() ? new Date(a.cooldownUntil).toISOString() : undefined,
+      cooldownReason: a.cooldownReason,
+      credits: a.credits ? { totalRemain: a.credits.totalRemain, nextExpiry: a.credits.nextExpiry } : undefined,
+    })),
+  };
 }
 
 const server = http.createServer(async (req, res) => {
@@ -107,19 +192,28 @@ const server = http.createServer(async (req, res) => {
       } catch (e) {
         error = e.message;
       }
+      let pool;
+      try {
+        pool = await poolSummary();
+      } catch (e) {
+        pool = { count: 0, error: e.message };
+      }
       return json(res, 200, {
         status: credential ? 'ok' : 'degraded',
         provider: 'workbuddy',
         clientVersion: CLIENT_VERSION,
+        defaultModel: DEFAULT_MODEL,
         domain: credential?.domain,
         uid: credential?.uid,
-        defaultModel: DEFAULT_MODEL,
+        account: credential?.nickname,
+        pool,
+        poolHome: POOL_HOME,
         error,
       });
     }
 
     if (req.method === 'GET' && path === '/v1/models') {
-      return json(res, 200, { object: 'list', data: MODELS });
+      return json(res, 200, { object: 'list', data: await readModels() });
     }
 
     if (req.method === 'POST' && path === '/v1/responses') {
@@ -127,10 +221,75 @@ const server = http.createServer(async (req, res) => {
       return await handleResponses(req, res, body);
     }
 
+    if (req.method === 'GET' && path === '/accounts') {
+      return json(res, 200, await poolSummary());
+    }
+
+    if (req.method === 'POST' && path === '/accounts/import') {
+      const record = await importFromDesktop();
+      return json(res, 200, { status: 'ok', uid: record.uid, nickname: record.nickname });
+    }
+
+    if (req.method === 'GET' && path === '/models') {
+      const models = await readModels();
+      return json(res, 200, {
+        count: models.length,
+        models: models.map((m) => ({
+          id: m.id,
+          name: m.display_name ?? m.id,
+          contextWindow: m.context_window,
+          maxContextWindow: m.max_context_window,
+          modalities: m.input_modalities,
+        })),
+      });
+    }
+
     if (req.method === 'GET' && path === '/credits') {
-      const credential = await loadCredentials();
+      const wantsAll = url.searchParams.get('all') === '1';
+      const pool = await listPool();
+      if (wantsAll) {
+        const items = [];
+        for (const account of pool) {
+          try {
+            const credential = await ensureFresh(account);
+            const credits = await fetchCredits(credential);
+            items.push({ uid: account.uid, nickname: account.nickname, ...credits, summary: formatSummary(credits) });
+          } catch (error) {
+            items.push({ uid: account.uid, nickname: account.nickname, error: error.message });
+          }
+        }
+        return json(res, 200, { count: items.length, items });
+      }
+      const account = pool[0] ?? (await loadCredentials());
+      const credential = await ensureFresh(account);
       const credits = await fetchCredits(credential);
-      return json(res, 200, credits);
+      return json(res, 200, {
+        uid: account.uid,
+        nickname: account.nickname,
+        ...credits,
+        summary: formatSummary(credits),
+      });
+    }
+
+    if (path === '/checkin' && (req.method === 'GET' || req.method === 'POST')) {
+      const body = req.method === 'POST' ? await readBody(req) : {};
+      const pool = await listPool();
+      const items = [];
+      for (const account of pool) {
+        try {
+          const credential = await ensureFresh(account);
+          const status = await fetchCheckinStatus(credential);
+          let claimed;
+          // 写操作必须显式 confirm，否则只报状态。
+          if (body.confirm === true && status?.active && !status.checkedIn) {
+            claimed = await claimCheckin(credential);
+          }
+          items.push({ uid: account.uid, nickname: account.nickname, status, claimed });
+        } catch (error) {
+          items.push({ uid: account.uid, nickname: account.nickname, error: error.message });
+        }
+      }
+      return json(res, 200, { count: items.length, items });
     }
 
     if (req.method === 'POST' && path === '/refresh') {

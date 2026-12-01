@@ -170,6 +170,12 @@ export async function loadCredentials(authFile = AUTH_FILE) {
     const protectorKey = createHash('sha256').update(secret, 'utf8').digest();
     accessToken = openField(protectorKey, accessToken);
     refreshToken = openField(protectorKey, refreshToken);
+
+    // 昵称同样是加密字段，顺手解出来给账号池当显示名；解不开不影响主流程。
+    if (account.nickname && typeof account.nickname === 'object' && account.nickname.$wbEncrypted === 1) {
+      const value = openField(protectorKey, account.nickname);
+      account.nickname = typeof value === 'string' && value !== '' ? value : undefined;
+    }
   }
 
   if (typeof accessToken !== 'string' || accessToken === '') {
@@ -180,8 +186,12 @@ export async function loadCredentials(authFile = AUTH_FILE) {
     accessToken,
     refreshToken: typeof refreshToken === 'string' ? refreshToken : undefined,
     uid: account.uid ?? auth.uid,
+    nickname: typeof account.nickname === 'string' ? account.nickname : undefined,
+    uin: account.uin,
     domain: account.domain ?? auth.domain ?? 'www.workbuddy.cn',
     expiresAt: auth.expiresAt ?? account.expiresAt,
+    refreshExpiresAt: auth.refreshExpiresAt ?? account.refreshExpiresAt,
+    lastRefreshAt: auth.lastRefreshTime ?? account.lastRefreshTime,
     encrypted,
   };
 }

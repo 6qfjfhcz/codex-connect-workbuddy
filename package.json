@@ -1,25 +1,31 @@
 {
   "name": "codex-connect-workbuddy",
-  "version": "0.1.0",
-  "description": "把本机已登录的 WorkBuddy 模型接入 Codex（非官方，自行承担账号风险）",
+  "version": "1.1.0",
+  "description": "把本机已登录的 WorkBuddy 模型与积分接入 Codex：协议桥、账号池、余额与每日签到（非官方，自行承担账号风险）",
   "type": "module",
   "license": "MIT",
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=20.0.0"
   },
   "bin": {
-    "codex-connect-workbuddy": "src/server.mjs"
+    "ccb": "src/cli.mjs"
   },
   "scripts": {
     "start": "node src/server.mjs",
-    "doctor": "node src/doctor.mjs",
+    "install:codex": "node src/install.mjs --apply",
+    "doctor": "node src/doctor.mjs --online",
     "test": "node --test test/",
-    "catalog": "node src/catalog.mjs --apply"
+    "catalog": "node src/catalog.mjs --apply",
+    "accounts": "node src/accounts.mjs",
+    "credits": "node src/credits.mjs",
+    "checkin": "node src/checkin.mjs",
+    "mcp": "node src/mcp.mjs"
   },
   "files": [
     "src",
     "skills",
-    "scripts",
+    ".codex-plugin",
+    ".agents",
     "README.md",
     "LICENSE"
   ],
@@ -27,8 +33,9 @@
     "codex",
     "workbuddy",
     "codebuddy",
-    "deepseek-harness",
     "model-provider",
-    "openai-responses"
+    "openai-responses",
+    "mcp",
+    "credits"
   ]
 }

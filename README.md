@@ -1,127 +1,195 @@
 # codex-connect-workbuddy
 
-把本机已登录的 **WorkBuddy** 模型接入 **Codex**（OpenAI Codex CLI / 桌面端）。
+把 **WorkBuddy 桌面端**的登录态接成 **Codex** 的模型供应商：模型照常选，积分照常扣，倍率直接显示在 Codex 的模型选择器里。
 
-> **非官方项目。** 用的是 WorkBuddy 桌面客户端自己的接口，不是它对外发布的 API。
-> 上游随时可能收紧限制导致本工具失效，账号风险由使用者自行承担。
-> 本项目不提供账号、不共享凭据、不绕过计费——每次调用消耗的是**你自己账号**的额度。
+> **非官方项目。** 与 WorkBuddy（腾讯）、OpenAI 均无隶属或背书关系。它复用你本机已登录的桌面端会话，等同于你用脚本调用自己的账号。使用风险自负，请遵守 WorkBuddy 的服务条款；账号风控、额度变化、接口变更导致的任何后果由使用者承担。MIT 协议，不提供任何担保。
 
-## 现在能做什么
+## 它解决什么问题
 
-- 在 Codex 里用 WorkBuddy 的模型对话，流式输出、工具调用都通
-- 只读读取桌面端的登录态，桌面端 auth 文件永不被改写
-- 支持新版桌面端的 AES-256-GCM 加密凭据（字段密钥向 App 自身索取，不内置任何密钥）
-- 生成 Codex 的模型目录：58 个模型连同积分倍率、上下文窗口、图片能力一起进选择器
-- 查积分余额（只读，7 个套餐明细 + 总余额 + 最近到期时间）
-
-## 还没做（路线图）
-
-| 能力 | 状态 |
-|---|---|
-| 模型目录 + 积分倍率（写 `model_catalog_json`） | ✅ 已完成 |
-| 积分余额查询 | ✅ 已完成 |
-| 多账号池 / 失败自动换号 | 计划中 |
-| 每日签到（写操作，需显式开关） | 计划中 |
-| Codex 插件壳（`.codex-plugin` + 市场条目） | 骨架中 |
-
-## 原理
+Codex 只会说 OpenAI 的 Responses 协议，WorkBuddy 只会说自己的 chat 协议，两边对不上。这个项目在中间放一个本地桥：
 
 ```
-Codex  ──POST /v1/responses──▶  本地桥（127.0.0.1，仅回环）
-                                    │  1. 读并解密 WorkBuddy 登录态
-                                    │  2. Responses 请求 → chat 请求
-                                    ▼
-                              WorkBuddy /v2/chat/completions（SSE）
-                                    │
-                                    ▼
-                              chat 增量 → Responses 事件序列
+Codex ──Responses/SSE──▶ 本地桥 :8799 ──chat/SSE──▶ copilot.tencent.com
+                              │
+                              ├─ 账号池（多账号、令牌续期、失败换号）
+                              ├─ 模型目录（58 个模型 + auto，带倍率）
+                              └─ MCP 资源（余额、签到、账号、模型）
 ```
 
-Codex 只说 Responses 协议，而且**严格按事件名推进状态机**：少发一个
-`response.completed`，它会认为流断了并重试五次。桥接层做的就是把这套事件序列补齐。
+桥只监听 `localhost`，不对外网开放，不转发你的对话内容到任何第三方（除了 WorkBuddy 自己的上游）。
 
-## 跑起来
+## 特性
 
-需要 Node 22.19+。
+- **零配置登录**：直接读 WorkBuddy 桌面端的登录态，不用扫码、不用填 token。
+- **倍率可见**：把上游 `credits` 倍率写进 Codex 模型目录，`GLM-5.4 x0.69`、`GLM-5.3-Flash x0.08` 一眼看清哪个便宜。
+- **账号池**：支持多账号，自动挑「有余额、快到期、最近没用」的那个；失败自动换号，令牌到期自动续期。
+- **积分与签到**：`ccb credits`、`ccb checkin`，签到默认只查不领，必须 `--yes` 才真写。
+- **Codex 插件**：一条命令装进 Codex，带一个排障 Skill。
+- **自检**：`ccb doctor --online` 十项检查，红哪项给哪项修法。
+
+## 快速开始
+
+要求：Windows 10/11、Node.js 20+、WorkBuddy 桌面端已登录。
 
 ```powershell
-# 1. 起桥
-$env:PORT = 8799
-node src/server.mjs
+git clone https://github.com/6qfjfhcz/codex-connect-workbuddy.git
+cd codex-connect-workbuddy
 
-# 2. 让 Codex 认这个 provider（写进 ~/.codex/config.toml）
-#    base_url 一定用 localhost，不要用 127.0.0.1
+node src/install.mjs --apply     # 写 Codex 配置、模型目录、导入账号
+node src/doctor.mjs --online     # 十项自检
+node src/server.mjs              # 前台启动桥，看到 listening 即成功
 ```
 
-```toml
-[model_providers.workbuddy]
-name = "workbuddy"
-base_url = "http://localhost:8799/v1"
-wire_api = "responses"
-requires_openai_auth = false
-```
+另开一个终端：
 
 ```powershell
-# 3. 用 profile 调用（新版 Codex 要求 profile 单独成文件）
-#    ~/.codex/workbuddy.config.toml:
-#      model = "auto"
-#      model_provider = "workbuddy"
-codex exec --profile workbuddy "你好"
+codex exec --profile workbuddy --trust "用一句话介绍你自己"
 ```
 
-自检：
+`--trust` 不能省：Codex 默认把 MCP 子进程关进沙箱，读不到 `%LOCALAPPDATA%` 下的登录态。
+
+装成 Codex 插件（可选，装完有 `/workbuddy-setup` 这个 Skill）：
 
 ```powershell
-curl http://localhost:8799/health
+codex plugin marketplace add <REPO>
+codex plugin add codex-connect-workbuddy@codex-connect-workbuddy
 ```
 
-## 模型目录（倍率进选择器）
-
-Codex 的模型选择器**不读** provider 的 `/v1/models`（实测它只发 `POST /v1/responses`），
-它读 `config.toml` 里 `model_catalog_json` 指向的那份文件。所以倍率要出现在选择器里，
-只能自己生成目录：
+## 常用命令
 
 ```powershell
-node src/catalog.mjs          # 预览：列出上游模型和倍率
-node src/catalog.mjs --write  # 只落盘到 ~/.codex/ccb-model-catalog.json
-node src/catalog.mjs --apply  # 落盘并改 config.toml（自动备份）
+ccb start                 # 启动桥
+ccb install               # 写 Codex 配置（同 install.mjs --apply）
+ccb doctor --online       # 自检
+ccb credits               # 当前账号余额
+ccb credits --all         # 所有账号余额
+ccb checkin               # 只看签到状态
+ccb checkin --yes         # 真领取（写操作）
+ccb accounts list         # 账号池
+ccb catalog --apply       # 重新生成模型目录
+ccb mcp                   # 以 stdio 方式跑 MCP 服务器
 ```
 
-生成后的显示名形如 `GLM-5.4 x0.69`、`快速 x0.15`，同时把 `context_window`、
-`max_context_window`、`input_modalities`（有图能力才开 image）按上游声明写对。
+`ccb` 是 `src/cli.mjs` 的别名；没做全局安装时用 `node src/cli.mjs <命令>`。
 
-切换时会**保留原目录里其它 provider 的条目**（例如你另一个 DeepSeek 配置），
-不会因为这一次切换把它顶掉。想还原就改回备份的 `config.toml.bak-*`。
+## HTTP 接口
 
-## 积分余额
+桥默认 `http://localhost:8799`。所有接口只绑本机。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/health` | 桥状态、当前账号、账号池概况 |
+| GET | `/v1/models` | 模型列表（读模型目录，取不到退 3 条兜底） |
+| POST | `/v1/responses` | Codex 用的 Responses 接口，流式 SSE |
+| GET | `/accounts` | 账号池列表 |
+| POST | `/accounts/import` | 从桌面端重新导入账号 |
+| GET | `/credits` | 当前账号余额 |
+| GET | `/credits?all=1` | 所有账号余额 |
+| GET | `/checkin` | 签到状态 |
+| POST | `/checkin` | 领取签到，body 必须 `{"confirm":true}` |
+| GET | `/models` | 模型与倍率原始数据 |
+| POST | `/refresh` | 手动续期当前账号令牌 |
+
+## 账号池怎么选号
+
+候选顺序（`src/pool.mjs`）：
+
+1. 跳过冷却期内的账号。
+2. 有余额的优先。
+3. 令牌最早到期的优先（先用会作废的）。
+4. 余额少的优先（把小额度先用掉）。
+5. 最久没用的优先。
+
+失败处理：
+
+- `401/403`：先续期，再重试同一个号。
+- `429/6004/usage exceeds/frequency limit/排队`：进冷却；能解析出恢复时间就按恢复时间，否则 5 分钟。
+- `5xx`：冷却 30 秒。
+- `400/404/422`，或已经吐出部分内容：**停止换号**，直接把错误交给 Codex，避免重复计费或半截回答。
+
+令牌续期只写桥自己的副本 `~/.codex/ccb-accounts/<region>/<uid>.json`（0600，原子写），**绝不改写桌面端的 auth 文件**。桌面端重新登录后，副本按 `lastRefreshAt` 取更新的一份，自动跟上。
+
+## 模型与倍率
+
+`src/catalog.mjs --apply` 拉上游 `https://copilot.tencent.com/v3/config`，把 58 个模型写成 Codex 的 `model_catalog_json`，显示名带倍率，例如：
+
+```
+GLM-5.4            x0.69
+GLM-5.3-Flash      x0.08
+快速                x0.15
+极致                x1.00
+auto                —
+```
+
+倍率是相对基准价的倍数，不是折扣。`auto` 是 Codex profile 里的默认模型，由 WorkBuddy 侧路由。
+
+## Codex 里的 MCP：为什么只有资源、没有工具
+
+Codex（实测 0.171.0-alpha.13.2）把每个 MCP 服务器打包成一个 `type: "namespace"` 的嵌套工具下发，模型调用时走「命名空间索引 + 子工具名」的内部结构。第三方桥通过 chat 协议只能回传一个扁平函数名，Codex 解析不了，会回 `unsupported call`。
+
+所以本服务器在检测到客户端是 Codex 时：
+
+- **不暴露 tools**，避免模型去调一个必然失败的命名空间；
+- **暴露 resources**，用 Codex 自带的 `read_mcp_resource` 读取：
+  - `workbuddy://status`
+  - `workbuddy://credits`
+  - `workbuddy://checkin`
+  - `workbuddy://models`
+
+其他 MCP 客户端（Claude Desktop、Cursor 等能正确展开工具的）仍然能看到 6 个工具：`workbuddy_status`、`workbuddy_credits`、`workbuddy_checkin_status`、`workbuddy_checkin_claim`、`workbuddy_accounts`、`workbuddy_models`。
+
+## 目录结构
+
+```
+.codex-plugin/plugin.json        Codex 插件清单
+.agents/plugins/marketplace.json 插件市场清单（仓库根即市场根）
+skills/workbuddy-setup/          安装与排障 Skill
+src/server.mjs                   本地桥：路由、SSE、账号池、签到
+src/translate.mjs                Responses ⇄ chat 翻译（含 namespace 展开）
+src/upstream.mjs                 上游请求与身份头
+src/pool.mjs                     账号池：选号、冷却、续期、失败分类
+src/checkin.mjs                  签到查询与领取
+src/credits.mjs                  余额查询与格式化
+src/catalog.mjs                  模型目录生成
+src/install.mjs                  一键写 Codex 配置
+src/config-write.mjs             config.toml 安全改写（备份、去重、保留注释）
+src/doctor.mjs                   自检
+src/mcp.mjs                      MCP stdio 服务器（薄客户端，全部转发给桥）
+src/cli.mjs                      命令行入口
+test/                            单测（translate / pool / config-write）
+```
+
+## 已知限制
+
+- **Windows only**（实测环境）。macOS 的路径、凭据存储、启动项都没适配。
+- **依赖桌面端登录态**。WorkBuddy 改加密方式或接口路径，桥就要跟着改。
+- **Codex 的 MCP 工具在会话里不可直接调用**，只能读资源（原因见上）。签到领取请用 `ccb checkin --yes`。
+- **模型目录会被接管**。`model_catalog_json` 指向本项目的 `ccb-model-catalog.json`；如果你用 cc-switch 之类的工具刷新目录，会覆盖它，重跑 `ccb catalog --apply` 即可。
+- **不处理图片输入、reasoning 细节**。Codex 的图片会转成文本占位；上游不返回的 reasoning 不会伪造。
+- **单账号串行**。同一个账号的请求是一个接一个发的，没有做并发池。
+
+## 安全边界
+
+- 桥只监听 `localhost`，没有鉴权——本机任何进程都能调。介意的话改 `PORT` 并自己加防火墙规则。
+- 登录态只在内存和 `~/.codex/ccb-accounts` 里，不上传任何地方。
+- 日志默认不打印 token、不打印对话正文；`CCB_LOG_TOOLS=1` 只打印工具名。
+- 签到是唯一会写上游状态的接口，默认关闭，必须显式确认。
+
+## 开发
 
 ```powershell
-node src/credits.mjs          # 命令行直接看
-curl http://localhost:8799/credits   # 服务在跑时走接口
+node --test test/          # 14 项单测
+node src/doctor.mjs --online
+PORT=8800 node src/server.mjs
 ```
 
-输出各套餐的剩余/总量与周期结束时间，外加一行总览（如 `剩余 1967 · 最近到期 2026-12-27`）。
+调试环境变量：
 
-注意上游这条接口是 **POST**，路径同名但用 GET 会返回 404，别被路径迷惑。
+- `PORT`：桥端口，默认 8799。
+- `CCB_BRIDGE`：MCP 子进程连的桥地址。
+- `CCB_LOG_TOOLS=1`：打印每次请求的工具名；`=2` 额外打印第一个 MCP 工具定义。
+- `WORKBUDDY_CLIENT_VERSION`：伪装的上游客户端版本，默认 `37.10.3-43`。
 
-## 两个必须知道的坑
+## License
 
-1. **地址写 `localhost`，不要写 `127.0.0.1`。**
-   Windows 开着系统代理时，Codex 的 HTTP 客户端会把 `127.0.0.1` 的请求也交给代理，
-   代理回 `502 Bad Gateway`，表现是"连不上模型"，而桥接日志里一条请求都没有。
-   `localhost` 命中代理例外列表，可以正常直连。
-
-2. **凭据是加密的，解密要问 App 自己。**
-   新版桌面端把 token 存成 `{"$wbEncrypted":1,"envelope":...}`，AES-256-GCM，
-   密钥是 App 构建期内置的。所以这里不存任何密钥副本，而是用
-   `ELECTRON_RUN_AS_NODE=1` 起一次已安装的 App，调它的原生绑定取回 32 字节 secret，
-   再 SHA-256 派生。密钥只在内存里，不落盘、不写日志。
-
-## 兼容性
-
-- Windows：已验证（WorkBuddy 5.11.3 + Codex 26.1120）
-- macOS / Linux：未验证。凭据路径与 App 可执行文件位置不同，需要自行适配。
-
-## 许可证
-
-MIT。见 [LICENSE](LICENSE)。
+MIT，见 [LICENSE](LICENSE)。再次提醒：非官方、风险自负。

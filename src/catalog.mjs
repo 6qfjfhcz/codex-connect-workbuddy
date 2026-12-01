@@ -207,6 +207,22 @@ export async function writeCatalog(catalog, target = catalogPath()) {
   return target;
 }
 
+/** 把 config.toml 的 model_catalog_json 指向 target，并留一份当天备份。 */
+export async function patchConfigCatalogPath(target = catalogPath()) {
+  const cfgPath = path.join(defaultCodexHome(), 'config.toml');
+  const original = await readFile(cfgPath, 'utf8');
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const backup = `${cfgPath}.bak-${stamp}`;
+  await writeFile(backup, original, 'utf8');
+
+  const line = `model_catalog_json = '${target}'`;
+  const updated = /^\s*model_catalog_json\s*=.*$/mu.test(original)
+    ? original.replace(/^\s*model_catalog_json\s*=.*$/mu, line)
+    : `${line}\n${original}`;
+  await writeFile(cfgPath, updated, 'utf8');
+  return { configPath: cfgPath, backup };
+}
+
 // CLI: node src/catalog.mjs [--write]
 import { fileURLToPath } from 'node:url';
 import { realpathSync } from 'node:fs';
@@ -235,17 +251,7 @@ if (isDirectRun) {
     console.log(`\n已写入 ${target}`);
   }
   if (shouldApply) {
-    const cfgPath = path.join(defaultCodexHome(), 'config.toml');
-    const original = await readFile(cfgPath, 'utf8');
-    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const backup = `${cfgPath}.bak-${stamp}`;
-    await writeFile(backup, original, 'utf8');
-
-    const line = `model_catalog_json = '${target}'`;
-    const updated = /^\s*model_catalog_json\s*=.*$/mu.test(original)
-      ? original.replace(/^\s*model_catalog_json\s*=.*$/mu, line)
-      : `${line}\n${original}`;
-    await writeFile(cfgPath, updated, 'utf8');
+    const { backup } = await patchConfigCatalogPath(target);
     console.log(`已把 config.toml 的 model_catalog_json 指过去（备份：${backup}）`);
   } else if (!shouldWrite) {
     console.log('\n加 --write 落盘，加 --apply 顺带改 config.toml');

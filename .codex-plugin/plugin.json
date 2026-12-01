@@ -1,0 +1,50 @@
+{
+  "name": "codex-connect-workbuddy",
+  "version": "1.1.0",
+  "description": "Use WorkBuddy models and credits inside Codex through a local Responses-to-chat bridge: account pool, credit balance, daily check-in, and MCP resources.",
+  "author": {
+    "name": "6qfjfhcz",
+    "url": "https://github.com/6qfjfhcz"
+  },
+  "homepage": "https://github.com/6qfjfhcz/codex-connect-workbuddy",
+  "repository": "https://github.com/6qfjfhcz/codex-connect-workbuddy",
+  "license": "MIT",
+  "keywords": [
+    "codex",
+    "workbuddy",
+    "codebuddy",
+    "responses-api",
+    "mcp",
+    "credits",
+    "model-provider"
+  ],
+  "skills": "./skills/",
+  "extensions": {
+    "com.openai": {
+      "onboardingSkill": "./skills/workbuddy-setup/SKILL.md"
+    }
+  },
+  "interface": {
+    "displayName": "WorkBuddy for Codex",
+    "shortDescription": "WorkBuddy 模型与积分接入",
+    "longDescription": "把 WorkBuddy 桌面端的登录态接成 Codex 的模型供应商：本地桥负责 Responses ⇄ chat 协议翻译、模型目录与积分倍率、多账号轮换与失败换号；MCP 资源提供余额、签到状态、账号与模型。非官方项目，与腾讯无隶属关系。",
+    "developerName": "6qfjfhcz（非官方）",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Model provider",
+      "Account pool",
+      "Credit balance",
+      "Daily check-in"
+    ],
+    "websiteURL": "https://github.com/6qfjfhcz/codex-connect-workbuddy",
+    "privacyPolicyURL": "https://github.com/6qfjfhcz/codex-connect-workbuddy#隐私与边界",
+    "termsOfServiceURL": "https://github.com/6qfjfhcz/codex-connect-workbuddy/blob/main/LICENSE",
+    "defaultPrompt": [
+      "查一下 WorkBuddy 还剩多少积分",
+      "帮我领取今天的签到积分",
+      "列出 WorkBuddy 的模型和倍率"
+    ],
+    "brandColor": "#12B7F5",
+    "screenshots": []
+  }
+}

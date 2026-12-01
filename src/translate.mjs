@@ -99,16 +99,39 @@ export function responsesToChat(body, fallbackModel) {
   if (typeof body.temperature === 'number') out.temperature = body.temperature;
 
   if (Array.isArray(body.tools) && body.tools.length > 0) {
-    const tools = body.tools
-      .filter((t) => t && typeof t === 'object' && t.type === 'function' && t.name)
-      .map((t) => ({
-        type: 'function',
-        function: {
-          name: t.name,
-          description: typeof t.description === 'string' ? t.description : undefined,
-          parameters: t.parameters ?? { type: 'object', properties: {} },
-        },
-      }));
+    const tools = [];
+    for (const tool of body.tools) {
+      if (!tool || typeof tool !== 'object') continue;
+
+      // 普通函数工具
+      if (tool.type === 'function' && tool.name) {
+        tools.push({
+          type: 'function',
+          function: {
+            name: tool.name,
+            description: typeof tool.description === 'string' ? tool.description : undefined,
+            parameters: tool.parameters ?? { type: 'object', properties: {} },
+          },
+        });
+        continue;
+      }
+
+      // Codex 把每个 MCP 服务器打包成一个 namespace 工具，真正的工具在 tools[] 里。
+      // 上游只认扁平函数，所以展开成 <namespace>__<tool>，调用时再原样带回。
+      if (tool.type === 'namespace' && typeof tool.name === 'string' && Array.isArray(tool.tools)) {
+        for (const nested of tool.tools) {
+          if (!nested || nested.type !== 'function' || !nested.name) continue;
+          tools.push({
+            type: 'function',
+            function: {
+              name: `${tool.name}__${nested.name}`,
+              description: [tool.description, nested.description].filter((d) => typeof d === 'string' && d !== '').join('\n\n') || undefined,
+              parameters: nested.parameters ?? { type: 'object', properties: {} },
+            },
+          });
+        }
+      }
+    }
     if (tools.length > 0) out.tools = tools;
   }
 
