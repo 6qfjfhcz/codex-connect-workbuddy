@@ -11,13 +11,14 @@
 - 在 Codex 里用 WorkBuddy 的模型对话，流式输出、工具调用都通
 - 只读读取桌面端的登录态，桌面端 auth 文件永不被改写
 - 支持新版桌面端的 AES-256-GCM 加密凭据（字段密钥向 App 自身索取，不内置任何密钥）
+- 生成 Codex 的模型目录：58 个模型连同积分倍率、上下文窗口、图片能力一起进选择器
 
 ## 还没做（路线图）
 
 | 能力 | 状态 |
 |---|---|
+| 模型目录 + 积分倍率（写 `model_catalog_json`） | ✅ 已完成 |
 | 多账号池 / 失败自动换号 | 计划中 |
-| 模型目录 + 积分倍率（写 `model_catalog_json`） | 计划中 |
 | 积分 / 签到查询（MCP 工具） | 计划中 |
 | Codex 插件壳（`.codex-plugin` + 市场条目） | 骨架中 |
 
@@ -71,6 +72,24 @@ codex exec --profile workbuddy "你好"
 ```powershell
 curl http://localhost:8799/health
 ```
+
+## 模型目录（倍率进选择器）
+
+Codex 的模型选择器**不读** provider 的 `/v1/models`（实测它只发 `POST /v1/responses`），
+它读 `config.toml` 里 `model_catalog_json` 指向的那份文件。所以倍率要出现在选择器里，
+只能自己生成目录：
+
+```powershell
+node src/catalog.mjs          # 预览：列出上游模型和倍率
+node src/catalog.mjs --write  # 只落盘到 ~/.codex/ccb-model-catalog.json
+node src/catalog.mjs --apply  # 落盘并改 config.toml（自动备份）
+```
+
+生成后的显示名形如 `GLM-5.4 x0.69`、`快速 x0.15`，同时把 `context_window`、
+`max_context_window`、`input_modalities`（有图能力才开 image）按上游声明写对。
+
+切换时会**保留原目录里其它 provider 的条目**（例如你另一个 DeepSeek 配置），
+不会因为这一次切换把它顶掉。想还原就改回备份的 `config.toml.bak-*`。
 
 ## 两个必须知道的坑
 

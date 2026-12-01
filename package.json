@@ -13,7 +13,8 @@
   "scripts": {
     "start": "node src/server.mjs",
     "doctor": "node src/doctor.mjs",
-    "test": "node --test test/"
+    "test": "node --test test/",
+    "catalog": "node src/catalog.mjs --apply"
   },
   "files": [
     "src",
