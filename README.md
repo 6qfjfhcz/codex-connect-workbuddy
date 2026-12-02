@@ -155,6 +155,28 @@ MiniMax M2.5              · 扣积分 x0.18
 - 大小写统一：`deepseek-r1` → `R1`、`v3` → `V3`、`3b` → `3B`；补全类模型（codewise / completion / wb-lite）标成 `visibility: hide`，不占选择器。
 - 倍率仍然是相对基准价的倍数，不是折扣。`auto` 是 Codex profile 里的默认模型，由 WorkBuddy 侧路由。
 
+### 换模型不等于换通道
+
+Codex 的 `model_provider` 是全局配置，模型下拉里换模型不会自动换 provider。直连 DeepSeek 的 `custom` 通道只认 `deepseek-flash` 和 `deepseek-v4-pro`；`deepseek-v4.1-flash` 是 WorkBuddy 通道的模型，直连发过去会报：
+
+```
+The supported API model names are deepseek-flash, deepseek-v4-pro, but you passed deepseek-v4.1-flash.
+```
+
+要用 V4.1-Flash，把 `model_provider` 切到 `workbuddy`；要用直连，切到 `custom`。可以给两套配置各建一个 profile：
+
+```toml
+# 默认走 WorkBuddy
+model_provider = "workbuddy"
+model = "deepseek-v4.1-flash"
+
+[profiles.deepseek]
+model_provider = "custom"
+model = "deepseek-v4-pro"
+```
+
+之后 `codex --profile deepseek` 走直连，默认会话走 WorkBuddy。桥已经实测 `deepseek-v4.1-flash` 返回 200，不需要别名映射。
+
 ## Codex 里的 MCP：为什么只有资源、没有工具
 
 Codex（实测 0.171.0-alpha.13.2）把每个 MCP 服务器打包成一个 `type: "namespace"` 的嵌套工具下发，模型调用时走「命名空间索引 + 子工具名」的内部结构。第三方桥通过 chat 协议只能回传一个扁平函数名，Codex 解析不了，会回 `unsupported call`。
