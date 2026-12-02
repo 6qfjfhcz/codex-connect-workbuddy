@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WorkBuddy 设置</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0d0f14;
+    --panel: #151821;
+    --panel-2: #1b1f2a;
+    --line: #262c3a;
+    --text: #e7eaf0;
+    --muted: #98a1b3;
+    --dim: #6c7688;
+    --green: #3fb950;
+    --blue: #4c8dff;
+    --red: #f85149;
+    --amber: #d29922;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.6 "Segoe UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  }
+  .app { display: flex; min-height: 100vh; }
+  .sidebar {
+    width: 220px; flex: 0 0 220px;
+    background: #11141b;
+    border-right: 1px solid var(--line);
+    padding: 22px 14px;
+    display: flex; flex-direction: column; gap: 18px;
+  }
+  .brand { font-size: 20px; font-weight: 700; padding: 0 10px; }
+  .nav { display: flex; flex-direction: column; gap: 4px; }
+  .nav button {
+    all: unset; cursor: pointer; padding: 9px 12px; border-radius: 9px;
+    color: var(--muted); font-size: 14px;
+  }
+  .nav button:hover { background: #191d27; color: var(--text); }
+  .nav button.active { background: #232936; color: #fff; font-weight: 600; }
+  .side-foot { margin-top: auto; padding: 10px; font-size: 12px; color: var(--dim); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--dim); margin-right: 6px; }
+  .dot.ok { background: var(--green); box-shadow: 0 0 0 3px rgba(63,185,80,.15); }
+  .dot.bad { background: var(--red); }
+  .main { flex: 1; padding: 28px 34px 60px; max-width: 1080px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 0; }
+  .sub { color: var(--muted); margin: 0 0 20px; font-size: 13px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 14px; padding: 18px 20px; margin-bottom: 16px;
+  }
+  .hero {
+    background: linear-gradient(135deg, #1b2030, #151821 60%);
+  }
+  .hero-title { font-size: 17px; font-weight: 700; margin-bottom: 6px; }
+  .hero p { margin: 0; color: var(--muted); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; }
+  .stat span { color: var(--muted); font-size: 12px; display: block; }
+  .stat b { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+  .card-head .grow { flex: 1; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: #1f2633; border: 1px solid #2e3748; color: #b9c2d4;
+    border-radius: 999px; padding: 1px 9px; font-size: 12px;
+  }
+  .pill.green { color: #7ee787; border-color: #1f5130; background: #10251a; }
+  .pill.blue { color: #9ec1ff; border-color: #24406e; background: #101b2e; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .hint { color: var(--dim); font-size: 12px; margin: 12px 0 0; }
+  .accounts { display: flex; flex-direction: column; margin-top: 12px; }
+  .acct {
+    display: flex; align-items: center; gap: 14px;
+    padding: 14px 6px; border-top: 1px solid var(--line);
+  }
+  .acct:first-child { border-top: 0; }
+  .acct-main { flex: 1; min-width: 0; }
+  .acct-name { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .acct-meta { color: var(--dim); font-size: 12px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .balance { text-align: right; min-width: 96px; }
+  .balance b { font-size: 20px; font-variant-numeric: tabular-nums; }
+  .balance span { display: block; color: var(--dim); font-size: 11px; }
+  .row-actions { display: flex; gap: 8px; }
+  button {
+    font: inherit; color: var(--text); background: #222836; border: 1px solid #303849;
+    border-radius: 8px; padding: 6px 12px; cursor: pointer;
+  }
+  button:hover { background: #2a3243; }
+  button.primary { background: #2f6fed; border-color: #2f6fed; color: #fff; }
+  button.primary:hover { background: #3b7bf5; }
+  button.danger { color: #ff9a94; border-color: #5a2b2b; background: #2a1717; }
+  button.danger:hover { background: #3a1d1d; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+  .toolbar { display: flex; gap: 8px; margin-left: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 8px; border-top: 1px solid var(--line); }
+  th { color: var(--dim); font-weight: 500; font-size: 12px; }
+  td.mono { font-family: ui-monospace, Consolas, monospace; color: var(--muted); }
+  pre {
+    background: #0f1219; border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px; overflow: auto; color: #b9c2d4; font-size: 12px;
+  }
+  .toast {
+    position: fixed; right: 24px; bottom: 24px; z-index: 9;
+    background: #202634; border: 1px solid #333d51; border-radius: 10px;
+    padding: 10px 14px; color: var(--text); box-shadow: 0 10px 30px rgba(0,0,0,.4);
+    opacity: 0; transform: translateY(8px); transition: .2s; pointer-events: none; max-width: 420px;
+  }
+  .toast.show { opacity: 1; transform: none; }
+  .toast.error { border-color: #6b2b2b; background: #2a1717; }
+  .empty { padding: 30px 6px; color: var(--dim); text-align: center; }
+  .hidden { display: none !important; }
+  @media (max-width: 820px) {
+    .sidebar { display: none; }
+    .main { padding: 20px 16px 50px; }
+    .stats { grid-template-columns: 1fr; }
+    .acct { flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">设置</div>
+    <nav class="nav">
+      <button data-view="accounts" class="active">账号与余额</button>
+      <button data-view="models">模型</button>
+      <button data-view="checkin">签到</button>
+      <button data-view="diag">诊断</button>
+    </nav>
+    <div class="side-foot">
+      WorkBuddy 本地桥<br>
+      <span id="sideStatus"><span class="dot"></span>检测中…</span>
+    </div>
+  </aside>
+
+  <main class="main">
+    <section id="view-accounts">
+      <h1>WorkBuddy</h1>
+      <p class="sub">Codex 本地桥 · <span id="bridgeUrl">http://localhost:8799</span></p>
+
+      <div class="card hero">
+        <div class="hero-title">接入使用 WorkBuddy 积分与模型</div>
+        <p>本地桥负责把 Codex 的 Responses 请求翻译成 WorkBuddy 的 chat 协议；账号池自动挑号、失败换号，令牌到期自动续期。这里可以管理账号、看余额、测试连通性。</p>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><span>账号数</span><b id="statCount">—</b></div>
+        <div class="stat"><span>当前使用</span><b id="statActive" style="font-size:15px">—</b></div>
+        <div class="stat"><span>可见余额合计</span><b id="statCredits">—</b></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>账号池</h2>
+          <span class="pill green">自动选号</span>
+          <div class="toolbar"><button id="btnReload">刷新</button></div>
+        </div>
+        <div class="muted">选号顺序：跳过冷却 → 有余额优先 → 快到期先用 → 余额少先用 → 最久未用优先。</div>
+        <div id="accountList" class="accounts"><div class="empty">加载中…</div></div>
+        <div class="actions">
+          <button id="btnImport" class="primary">从桌面端导入</button>
+          <button id="btnExport">导出清单</button>
+          <button id="btnTestAll">测试全部</button>
+        </div>
+        <p class="hint">扫码登录请在 WorkBuddy 桌面端完成，再点「从桌面端导入」。删除只会删桥里的副本，不会让桌面端退出登录。</p>
+      </div>
+    </section>
+
+    <section id="view-models" class="hidden">
+      <h1>模型</h1>
+      <p class="sub">来自 <span class="mono">ccb-model-catalog.json</span>，显示名里带倍率与账号来源。</p>
+      <div class="card">
+        <div class="card-head"><h2>可用模型</h2><span class="pill" id="modelCount">—</span></div>
+        <div id="modelList"><div class="empty">加载中…</div></div>
+      </div>
+    </section>
+
+    <section id="view-checkin" class="hidden">
+      <h1>签到</h1>
+      <p class="sub">默认只查状态；点「领取今日签到」才会真的写入。</p>
+      <div class="card">
+        <div class="card-head"><h2>今日签到</h2><div class="toolbar"><button id="btnCheckinReload">刷新</button></div></div>
+        <div id="checkinList"><div class="empty">加载中…</div></div>
+        <div class="actions"><button id="btnClaim" class="primary">领取今日签到</button></div>
+        <p class="hint">会对账号池里所有账号逐个检查；已签到的不会重复领。</p>
+      </div>
+    </section>
+
+    <section id="view-diag" class="hidden">
+      <h1>诊断</h1>
+      <p class="sub">本地桥的实时状态。</p>
+      <div class="card">
+        <div class="card-head"><h2>/health</h2><div class="toolbar"><button id="btnDiagReload">刷新</button></div></div>
+        <pre id="diagBox">加载中…</pre>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => [...document.querySelectorAll(s)];
+  const bridge = location.origin;
+  let currentView = 'accounts';
+  let accountsPayload = { accounts: [], activeUid: null, count: 0 };
+  let creditsByUid = new Map();
+
+  function esc(value) {
+    return String(value == null ? '' : value)
+      .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+  }
+  function fmt(n) {
+    return typeof n === 'number' ? n.toLocaleString('zh-CN') : '—';
+  }
+  function fmtDate(value) {
+    if (!value) return '—';
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+  let toastTimer;
+  function toast(message, isError) {
+    const el = $('#toast');
+    el.textContent = message;
+    el.className = 'toast show' + (isError ? ' error' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.className = 'toast'; }, 4200);
+  }
+  async function api(path, options) {
+    const res = await fetch(path, {
+      headers: { 'Content-Type': 'application/json' },
+      ...(options || {}),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error?.message || data?.message || ('HTTP ' + res.status));
+    return data;
+  }
+
+  function switchView(view) {
+    currentView = view;
+    $$('.nav button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+    $$('main > section').forEach((s) => s.classList.toggle('hidden', s.id !== 'view-' + view));
+    if (view === 'models' && !$('#modelList').dataset.loaded) loadModels();
+    if (view === 'checkin' && !$('#checkinList').dataset.loaded) loadCheckin();
+    if (view === 'diag') loadDiag();
+  }
+  $$('.nav button').forEach((b) => b.addEventListener('click', () => switchView(b.dataset.view)));
+
+  async function loadHealth() {
+    try {
+      const h = await api('/health');
+      const ok = h.status === 'ok';
+      $('#sideStatus').innerHTML = '<span class="dot ' + (ok ? 'ok' : 'bad') + '"></span>' + (ok ? '桥正常' : '登录态异常');
+      $('#bridgeUrl').textContent = bridge;
+      return h;
+    } catch (e) {
+      $('#sideStatus').innerHTML = '<span class="dot bad"></span>桥未启动';
+      return null;
+    }
+  }
+
+  async function loadAccounts() {
+    const list = $('#accountList');
+    list.innerHTML = '<div class="empty">加载中…</div>';
+    try {
+      accountsPayload = await api('/accounts');
+    } catch (e) {
+      list.innerHTML = '<div class="empty">读取账号失败：' + esc(e.message) + '</div>';
+      return;
+    }
+    creditsByUid = new Map();
+    try {
+      const credits = await api('/credits?all=1');
+      for (const item of credits.items || []) creditsByUid.set(item.uid, item);
+    } catch (e) {
+      /* 余额拿不到不影响账号列表 */
+    }
+    renderAccounts();
+  }
+
+  function renderAccounts() {
+    const list = $('#accountList');
+    const accounts = accountsPayload.accounts || [];
+    $('#statCount').textContent = accounts.length;
+    const active = accounts.find((a) => a.uid === accountsPayload.activeUid);
+    $('#statActive').textContent = active ? (active.nickname || active.uid.slice(0, 8)) : '—';
+    let total = 0;
+    let known = false;
+    for (const a of accounts) {
+      const c = creditsByUid.get(a.uid);
+      const remain = c && typeof c.totalRemain === 'number' ? c.totalRemain : a.credits && a.credits.totalRemain;
+      if (typeof remain === 'number') { total += remain; known = true; }
+    }
+    $('#statCredits').textContent = known ? fmt(total) : '—';
+
+    if (!accounts.length) {
+      list.innerHTML = '<div class="empty">账号池是空的。先在 WorkBuddy 桌面端登录，再点「从桌面端导入」。</div>';
+      return;
+    }
+
+    list.innerHTML = accounts.map((a) => {
+      const c = creditsByUid.get(a.uid);
+      const remain = c && typeof c.totalRemain === 'number' ? c.totalRemain : a.credits && a.credits.totalRemain;
+      const isActive = a.uid === accountsPayload.activeUid;
+      const cooldown = a.cooldownUntil && new Date(a.cooldownUntil).getTime() > Date.now();
+      const badges = [
+        isActive ? '<span class="pill blue">当前使用</span>' : '',
+        a.source === 'desktop' ? '<span class="pill">桌面端</span>' : '<span class="pill">副本</span>',
+        cooldown
+          ? '<span class="pill" style="color:#f0b429;border-color:#5a4515;background:#2a2210">冷却中</span>'
+          : '<span class="pill green">可用</span>',
+      ].join('');
+      const meta = [
+        a.uid ? 'UID ' + esc(a.uid.slice(0, 8)) + '…' : '',
+        a.domain ? esc(a.domain) : '',
+        a.expiresAt ? '令牌到期 ' + fmtDate(a.expiresAt) : '',
+        cooldown ? '冷却至 ' + fmtDate(a.cooldownUntil) : '',
+        a.cooldownReason ? '原因：' + esc(a.cooldownReason) : '',
+      ].filter(Boolean).join(' · ');
+      const canDelete = a.source !== 'desktop';
+      return '<div class="acct">' +
+        '<span class="dot ok"></span>' +
+        '<div class="acct-main">' +
+          '<div class="acct-name">' + esc(a.nickname || a.uid.slice(0, 10)) + badges + '</div>' +
+          '<div class="acct-meta">' + (meta || '—') + '</div>' +
+        '</div>' +
+        '<div class="balance"><b>' + (typeof remain === 'number' ? fmt(remain) : '—') + '</b><span>积分</span></div>' +
+        '<div class="row-actions">' +
+          '<button data-test="' + esc(a.uid) + '">测试</button>' +
+          (canDelete
+            ? '<button class="danger" data-del="' + esc(a.uid) + '">删除</button>'
+            : '<button disabled title="桌面端登录态不能从桥删除">删除</button>') +
+        '</div>' +
+      '</div>';
+    }).join('');
+
+    list.querySelectorAll('[data-test]').forEach((btn) => {
+      btn.addEventListener('click', () => testAccount(btn.dataset.test, btn));
+    });
+    list.querySelectorAll('[data-del]').forEach((btn) => {
+      btn.addEventListener('click', () => deleteAccount(btn.dataset.del, btn));
+    });
+  }
+
+  async function testAccount(uid, btn) {
+    const old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '测试中…';
+    try {
+      const result = await api('/accounts/' + encodeURIComponent(uid) + '/test', { method: 'POST' });
+      toast((result.nickname || uid.slice(0, 8)) + '：' + (result.summary || ('剩余 ' + fmt(result.totalRemain) + ' 积分')));
+      await loadAccounts();
+    } catch (e) {
+      toast('测试失败：' + e.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = old;
+    }
+  }
+
+  async function deleteAccount(uid, btn) {
+    if (!confirm('确定删除这个账号在桥里的副本？\n\n不会让 WorkBuddy 桌面端退出登录。')) return;
+    btn.disabled = true;
+    btn.textContent = '删除中…';
+    try {
+      const result = await api('/accounts/' + encodeURIComponent(uid) + '?confirm=1', { method: 'DELETE' });
+      toast(result.note || '已删除');
+      await loadAccounts();
+    } catch (e) {
+      toast('删除失败：' + e.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '删除';
+    }
+  }
+
+  async function loadModels() {
+    const box = $('#modelList');
+    box.dataset.loaded = '1';
+    try {
+      const data = await api('/models');
+      $('#modelCount').textContent = (data.count || 0) + ' 个';
+      box.innerHTML = '<table><thead><tr><th>显示名</th><th>Slug</th><th>上下文</th></tr></thead><tbody>' +
+        (data.models || []).map((m) =>
+          '<tr><td>' + esc(m.name) + '</td><td class="mono">' + esc(m.id) + '</td><td class="mono">' +
+          (m.contextWindow ? fmt(m.contextWindow) : '—') + '</td></tr>'
+        ).join('') + '</tbody></table>';
+    } catch (e) {
+      box.innerHTML = '<div class="empty">读取模型失败：' + esc(e.message) + '</div>';
+    }
+  }
+
+  async function loadCheckin() {
+    const box = $('#checkinList');
+    box.dataset.loaded = '1';
+    box.innerHTML = '<div class="empty">加载中…</div>';
+    try {
+      const data = await api('/checkin');
+      if (!data.items || !data.items.length) {
+        box.innerHTML = '<div class="empty">账号池是空的</div>';
+        return;
+      }
+      box.innerHTML = '<table><thead><tr><th>账号</th><th>状态</th><th>连签</th><th>今日</th></tr></thead><tbody>' +
+        data.items.map((it) => {
+          if (it.error) return '<tr><td>' + esc(it.nickname || it.uid) + '</td><td colspan="3" style="color:#ff9a94">' + esc(it.error) + '</td></tr>';
+          const s = it.status || {};
+          return '<tr><td>' + esc(it.nickname || it.uid) + '</td><td>' +
+            (s.active ? (s.checkedIn ? '<span style="color:#7ee787">已签到</span>' : '未签到') : '活动未开启') +
+            '</td><td>' + fmt(s.streakDays) + ' 天</td><td>' + fmt(s.todayCredit) + ' 积分</td></tr>';
+        }).join('') + '</tbody></table>';
+    } catch (e) {
+      box.innerHTML = '<div class="empty">读取签到失败：' + esc(e.message) + '</div>';
+    }
+  }
+
+  async function claimCheckin() {
+    if (!confirm('确定领取账号池里所有账号的今日签到？\n\n已签到的不会重复领。')) return;
+    const btn = $('#btnClaim');
+    btn.disabled = true;
+    btn.textContent = '领取中…';
+    try {
+      const data = await api('/checkin', { method: 'POST', body: JSON.stringify({ confirm: true }) });
+      const claimed = (data.items || []).filter((i) => i.claimed).length;
+      toast('已处理 ' + (data.items || []).length + ' 个账号，本次领取 ' + claimed + ' 个');
+      $('#checkinList').dataset.loaded = '';
+      await loadCheckin();
+    } catch (e) {
+      toast('签到失败：' + e.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '领取今日签到';
+    }
+  }
+
+  async function loadDiag() {
+    const box = $('#diagBox');
+    box.textContent = '加载中…';
+    try {
+      const h = await loadHealth();
+      box.textContent = JSON.stringify(h, null, 2);
+    } catch (e) {
+      box.textContent = String(e);
+    }
+  }
+
+  $('#btnReload').addEventListener('click', loadAccounts);
+  $('#btnImport').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = '导入中…';
+    try {
+      const r = await api('/accounts/import', { method: 'POST' });
+      toast('已导入：' + (r.nickname || r.uid));
+      await loadAccounts();
+    } catch (err) {
+      toast('导入失败：' + err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '从桌面端导入';
+    }
+  });
+  $('#btnExport').addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.href = '/accounts/export';
+    a.download = 'workbuddy-accounts.json';
+    a.click();
+  });
+  $('#btnTestAll').addEventListener('click', async () => {
+    const btns = [...document.querySelectorAll('[data-test]')];
+    if (!btns.length) return toast('没有账号可测试', true);
+    for (const btn of btns) await testAccount(btn.dataset.test, btn);
+  });
+  $('#btnCheckinReload').addEventListener('click', () => { $('#checkinList').dataset.loaded = ''; loadCheckin(); });
+  $('#btnClaim').addEventListener('click', claimCheckin);
+  $('#btnDiagReload').addEventListener('click', loadDiag);
+
+  loadHealth();
+  loadAccounts();
+</script>
+</body>
+</html>

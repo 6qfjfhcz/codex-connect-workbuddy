@@ -66,11 +66,23 @@ ccb credits --all         # 所有账号余额
 ccb checkin               # 只看签到状态
 ccb checkin --yes         # 真领取（写操作）
 ccb accounts list         # 账号池
+ccb settings              # 打开账号管理页（自动拉起桥）
 ccb catalog --apply       # 重新生成模型目录
 ccb mcp                   # 以 stdio 方式跑 MCP 服务器
 ```
 
 `ccb` 是 `src/cli.mjs` 的别名；没做全局安装时用 `node src/cli.mjs <命令>`。
+
+### 账号管理页
+
+`ccb settings` 会在浏览器里打开 `http://localhost:8799/settings`，包含：
+
+- 账号池：昵称、UID、来源、令牌到期、冷却状态、当前使用标记、余额，支持单个测试、测试全部、删除桥内副本。
+- 从桌面端导入：读取 WorkBuddy 桌面端登录态，复制到桥自己的账号目录。
+- 导出清单：`/accounts/export`，只导出账号元信息，不含 `accessToken` / `refreshToken`。
+- 模型、签到、诊断三个子页。
+
+> Codex 目前不允许第三方插件往它自己的「设置」导航里加自定义页面（`plugin.json` 没有对应字段），所以这个页面由本地桥提供，是独立页面，不是 Codex 内置设置页。扫码登录仍需在 WorkBuddy 桌面端完成。
 
 ## HTTP 接口
 
@@ -81,8 +93,12 @@ ccb mcp                   # 以 stdio 方式跑 MCP 服务器
 | GET | `/health` | 桥状态、当前账号、账号池概况 |
 | GET | `/v1/models` | 模型列表（读模型目录，取不到退 3 条兜底） |
 | POST | `/v1/responses` | Codex 用的 Responses 接口，流式 SSE |
-| GET | `/accounts` | 账号池列表 |
+| GET | `/accounts` | 账号池列表，含 `activeUid` |
 | POST | `/accounts/import` | 从桌面端重新导入账号 |
+| GET | `/accounts/export` | 导出账号清单（不含令牌） |
+| POST | `/accounts/:uid/test` | 测试指定账号并返回余额 |
+| DELETE | `/accounts/:uid?confirm=1` | 删除桥内账号副本 |
+| GET | `/settings` | 账号管理页 |
 | GET | `/credits` | 当前账号余额 |
 | GET | `/credits?all=1` | 所有账号余额 |
 | GET | `/checkin` | 签到状态 |
@@ -171,6 +187,8 @@ src/install.mjs                  一键写 Codex 配置
 src/config-write.mjs             config.toml 安全改写（备份、去重、保留注释）
 src/doctor.mjs                   自检
 src/mcp.mjs                      MCP stdio 服务器（薄客户端，全部转发给桥）
+src/settings.mjs                 打开账号管理页（必要时拉起桥）
+src/settings.html                账号管理页前端
 src/cli.mjs                      命令行入口
 test/                            单测（translate / pool / config-write）
 ```
@@ -180,6 +198,7 @@ test/                            单测（translate / pool / config-write）
 - **Windows only**（实测环境）。macOS 的路径、凭据存储、启动项都没适配。
 - **依赖桌面端登录态**。WorkBuddy 改加密方式或接口路径，桥就要跟着改。
 - **Codex 的 MCP 工具在会话里不可直接调用**，只能读资源（原因见上）。签到领取请用 `ccb checkin --yes`。
+- **Codex 设置页不能由插件扩展**。账号管理页是本地桥提供的独立页面（`ccb settings` / 桌面快捷方式），不是 Codex 内置设置的一张子页。
 - **模型目录会被接管**。`model_catalog_json` 指向本项目的 `ccb-model-catalog.json`；如果你用 cc-switch 之类的工具刷新目录，会覆盖它，重跑 `ccb catalog --apply` 即可。
 - **不处理图片输入、reasoning 细节**。Codex 的图片会转成文本占位；上游不返回的 reasoning 不会伪造。
 - **单账号串行**。同一个账号的请求是一个接一个发的，没有做并发池。

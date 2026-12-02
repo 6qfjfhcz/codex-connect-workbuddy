@@ -14,7 +14,7 @@ import { chatStream, CLIENT_VERSION } from './upstream.mjs';
 import { fetchCredits, formatSummary } from './credits.mjs';
 import { fetchCheckinStatus, claimCheckin } from './checkin.mjs';
 import { catalogPath } from './catalog.mjs';
-import { listPool, withFailover, ensureFresh, importFromDesktop, POOL_HOME } from './pool.mjs';
+import { listPool, withFailover, ensureFresh, importFromDesktop, removeAccount, pickOrder, POOL_HOME } from './pool.mjs';
 import { responsesToChat, buildResponseObject, createStream } from './translate.mjs';
 
 const PORT = Number(process.env.PORT ?? 8799);
@@ -164,8 +164,16 @@ async function handleResponses(req, res, body) {
 
 async function poolSummary() {
   const pool = await listPool();
+  let activeUid;
+  try {
+    const order = await pickOrder({ withCredits: false });
+    activeUid = order[0]?.uid;
+  } catch {
+    /* 空池或全部冷却：没有当前账号 */
+  }
   return {
     count: pool.length,
+    activeUid,
     accounts: pool.map((a) => ({
       uid: a.uid,
       nickname: a.nickname,
@@ -184,6 +192,12 @@ const server = http.createServer(async (req, res) => {
   const path = url.pathname;
 
   try {
+    if (req.method === 'GET' && (path === '/settings' || path === '/settings/')) {
+      const html = await readFile(new URL('./settings.html', import.meta.url), 'utf8');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(html);
+    }
+
     if (req.method === 'GET' && path === '/health') {
       let credential;
       let error;
@@ -228,6 +242,60 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && path === '/accounts/import') {
       const record = await importFromDesktop();
       return json(res, 200, { status: 'ok', uid: record.uid, nickname: record.nickname });
+    }
+
+    if (req.method === 'GET' && path === '/accounts/export') {
+      const summary = await poolSummary();
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        note: '不含 accessToken / refreshToken，只导出账号清单，避免令牌泄露',
+        ...summary,
+      };
+      const text = JSON.stringify(payload, null, 2);
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="workbuddy-accounts.json"',
+        'Content-Length': Buffer.byteLength(text),
+      });
+      return res.end(text);
+    }
+
+    const testMatch = path.match(/^\/accounts\/([^/]+)\/test$/u);
+    if (req.method === 'POST' && testMatch) {
+      const uid = decodeURIComponent(testMatch[1]);
+      const account = (await listPool()).find((a) => a.uid === uid);
+      if (!account) return json(res, 404, { error: { message: '账号不存在' } });
+      try {
+        const credential = await ensureFresh(account);
+        const credits = await fetchCredits(credential);
+        return json(res, 200, {
+          status: 'ok',
+          uid,
+          nickname: account.nickname,
+          ...credits,
+          summary: formatSummary(credits),
+        });
+      } catch (error) {
+        return json(res, 502, { status: 'error', uid, message: String(error?.message ?? error) });
+      }
+    }
+
+    const oneMatch = path.match(/^\/accounts\/([^/]+)$/u);
+    if (req.method === 'DELETE' && oneMatch) {
+      if (url.searchParams.get('confirm') !== '1') {
+        return json(res, 400, { error: { message: '删除账号必须带 confirm=1' } });
+      }
+      const uid = decodeURIComponent(oneMatch[1]);
+      const account = (await listPool()).find((a) => a.uid === uid);
+      if (!account) return json(res, 404, { error: { message: '账号不存在' } });
+      const removed = await removeAccount(uid);
+      return json(res, 200, {
+        status: 'ok',
+        removed,
+        note: removed
+          ? '已删除桥里的副本'
+          : '这个账号只存在于 WorkBuddy 桌面端登录态，桥里没有副本可删；请在桌面端退出登录',
+      });
     }
 
     if (req.method === 'GET' && path === '/models') {

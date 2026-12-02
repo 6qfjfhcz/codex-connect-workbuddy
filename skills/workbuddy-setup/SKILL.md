@@ -74,8 +74,11 @@ node src/cli.mjs credits            # 余额
 node src/cli.mjs checkin            # 只看签到状态
 node src/cli.mjs checkin --yes      # 真领取（写操作，必须显式确认）
 node src/cli.mjs accounts list      # 账号池
+node src/cli.mjs settings           # 打开图形化账号管理页
 node src/cli.mjs doctor --online    # 自检
 ```
+
+`settings` 会在浏览器里打开 `http://localhost:8799/settings`（桥没起会自动拉起），可以看账号、余额、令牌到期、冷却，测试/删除账号，从桌面端导入、导出清单，以及签到和诊断。Codex 不允许第三方插件扩展它自己的设置导航，所以这是独立页面，不是 Codex 内置设置页。
 
 HTTP 接口同源：
 

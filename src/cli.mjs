@@ -20,6 +20,7 @@ const COMMANDS = {
   accounts: 'accounts.mjs',
   credits: 'credits.mjs',
   checkin: 'checkin.mjs',
+  settings: 'settings.mjs',
   mcp: 'mcp.mjs',
 };
 
@@ -35,6 +36,7 @@ if (!command || command === 'help' || command === '--help' || command === '-h') 
   accounts [...]     账号池：list / import / refresh / remove / credits
   credits            查余额
   checkin [--yes]    查签到；--yes 才真的领
+  settings           打开账号管理页（http://localhost:8799/settings）
   mcp                以 MCP stdio 方式运行（给 Codex 插件用）
 
 环境变量：PORT、CCB_HOME、CODEX_HOME、WORKBUDDY_EXE、WORKBUDDY_CLIENT_VERSION`);
