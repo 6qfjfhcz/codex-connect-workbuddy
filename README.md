@@ -148,7 +148,7 @@ MiniMax M2.5              · 扣积分 x0.18
 
 规则：
 
-- **账号分组靠后缀**：WorkBuddy 的条目统一带 `· 扣积分`，直连账号（当前是 `custom` 的 DeepSeek）不带；直连条目排在 `Auto` 之后，WorkBuddy 整块紧随其后。
+- **账号分组靠后缀**：WorkBuddy 的条目统一带 `· 扣积分`，直连账号（`deepseek` provider）的条目标 `（直连）`；直连条目排在 `Auto` 之后，WorkBuddy 整块紧随其后。
 - Codex 目录以 `slug` 为唯一键，同一个模型 ID 无法同时挂两个账号；所以「DeepSeek 账号的 V4.1-Flash」和「WorkBuddy 的 V4.1-Flash」只能有一个 slug，靠后缀区分计费来源。
 - WorkBuddy 块内按厂家聚成连续段：DeepSeek → 混元 → 智谱 → 月之暗面 → MiniMax → 阶跃星辰 → 小米 → 可灵 → Anthropic。
 - 上游三个 `hy4-preview-*` 同名同价，用 slug 尾段加 `[ctrl]` / `[exp]` / `[x]` 区分。
@@ -157,25 +157,31 @@ MiniMax M2.5              · 扣积分 x0.18
 
 ### 换模型不等于换通道
 
-Codex 的 `model_provider` 是全局配置，模型下拉里换模型不会自动换 provider。直连 DeepSeek 的 `custom` 通道只认 `deepseek-flash` 和 `deepseek-v4-pro`；`deepseek-v4.1-flash` 是 WorkBuddy 通道的模型，直连发过去会报：
+Codex 的 `model_provider` 是全局配置，模型下拉里换模型不会自动换 provider。`deepseek-v4.1-flash` 是 WorkBuddy 通道的模型，直连 DeepSeek 只认 `deepseek-flash` 和 `deepseek-v4-pro`，发错会报：
 
 ```
 The supported API model names are deepseek-flash, deepseek-v4-pro, but you passed deepseek-v4.1-flash.
 ```
 
-要用 V4.1-Flash，把 `model_provider` 切到 `workbuddy`；要用直连，切到 `custom`。可以给两套配置各建一个 profile：
+**旧会话的坑**：Codex 会把 `model_provider_id` 写进会话设置，旧会话即使重启也继续用它，覆盖 `config.toml`。所以本项目把 `[model_providers.custom]` 保留成兼容入口，直接指向本地桥：
 
 ```toml
-# 默认走 WorkBuddy
-model_provider = "workbuddy"
-model = "deepseek-v4.1-flash"
-
-[profiles.deepseek]
-model_provider = "custom"
-model = "deepseek-v4-pro"
+[model_providers.custom]
+name = "WorkBuddy（旧会话兼容）"
+base_url = "http://localhost:8799/v1"
+wire_api = "responses"
+requires_openai_auth = false
 ```
 
-之后 `codex --profile deepseek` 走直连，默认会话走 WorkBuddy。桥已经实测 `deepseek-v4.1-flash` 返回 200，不需要别名映射。
+默认会话走 `workbuddy`，旧会话走 `custom`，两者最终都到桥。直连单独用 `deepseek` provider，并放在 Codex 0.173+ 的 profile 文件 `~/.codex/deepseek.config.toml`：
+
+```toml
+model_provider = "deepseek"
+model = "deepseek-v4-pro"
+model_reasoning_effort = "max"
+```
+
+之后 `codex --profile deepseek` 走直连，默认会话走 WorkBuddy。桥已实测 `deepseek-v4.1-flash` 返回 200，不需要改模型名。
 
 ## Codex 里的 MCP：为什么只有资源、没有工具
 
