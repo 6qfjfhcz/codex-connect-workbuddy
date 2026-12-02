@@ -284,9 +284,13 @@ export async function buildCatalog({ keepExisting = true, templatePath } = {}) {
   const carried = [];
 
   if (keepExisting) {
-    // 两个来源都读：自研目录上一版 + config.toml 当前指向的那份。
+    // 三个来源：自研目录上一版、config.toml 当前指向的那份、cc-switch 的模板。
     // 不 break —— 第一次生成时自研目录里全是上游模型，别处的条目还得从原目录取。
-    const sources = [catalogPath(), await currentCatalogPath()];
+    const sources = [
+      catalogPath(),
+      await currentCatalogPath(),
+      path.join(defaultCodexHome(), 'cc-switch-model-catalog.json'),
+    ];
     for (const src of sources) {
       if (!existsSync(src)) continue;
       try {
@@ -325,7 +329,8 @@ export async function buildCatalog({ keepExisting = true, templatePath } = {}) {
     if (e.priority === 0) e.priority = priority++;
   }
 
-  const merged = [...models.map((m) => ({ ...m, __ccb: true })), ...carried];
+  const merged = [...models.map((m) => ({ ...m, __ccb: true })), ...carried]
+    .sort((a, b) => (a.priority ?? 999) - (b.priority ?? 999));
 
   return { catalog: { models: merged }, models, carriedCount: carried.length, upstreamCount: config.models.length };
 }

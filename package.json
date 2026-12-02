@@ -1,6 +1,6 @@
 {
   "name": "codex-connect-workbuddy",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "把本机已登录的 WorkBuddy 模型与积分接入 Codex：协议桥、账号池、余额与每日签到（非官方，自行承担账号风险）",
   "type": "module",
   "license": "MIT",

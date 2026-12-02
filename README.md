@@ -127,7 +127,7 @@ ccb mcp                   # 以 stdio 方式跑 MCP 服务器
 
 ## 模型与倍率
 
-`src/catalog.mjs --apply` 拉上游 `https://copilot.tencent.com/v3/config`，把 58 个模型写成 Codex 的 `model_catalog_json`。Codex 的选择器是扁平列表，官方目录没有分组字段，所以用「账号后缀 + 连续排序」来区分来源：
+`src/catalog.mjs --apply` 拉上游 `https://copilot.tencent.com/v3/config`，把 58 个上游模型 + 1 个直连账号模型写成 Codex 的 `model_catalog_json`。Codex 的选择器是扁平列表，官方目录没有分组字段，所以用「账号后缀 + 连续排序」来区分来源：
 
 ```
 Auto
