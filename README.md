@@ -111,28 +111,32 @@ ccb mcp                   # 以 stdio 方式跑 MCP 服务器
 
 ## 模型与倍率
 
-`src/catalog.mjs --apply` 拉上游 `https://copilot.tencent.com/v3/config`，把 58 个模型写成 Codex 的 `model_catalog_json`，显示名统一成「厂家 · 模型 倍率」：
+`src/catalog.mjs --apply` 拉上游 `https://copilot.tencent.com/v3/config`，把 58 个模型写成 Codex 的 `model_catalog_json`。Codex 的选择器是扁平列表，官方目录没有分组字段，所以用「账号后缀 + 连续排序」来区分来源：
 
 ```
-WorkBuddy · Auto
-WorkBuddy · 快速             x0.15
-混元 · Hy4 Preview [ctrl]    x0.29
-混元 · Hy4 Preview [exp]     x0.29
-混元 · Hy4 Preview [x]       x0.29
-DeepSeek · V4.1-Flash        x0.11
-智谱 · GLM-5.4               x0.69
-月之暗面 · Kimi-K3           x1.62
-MiniMax · M2.5               x0.18
-阶跃星辰 · Step-5            x0.33
-小米 · MiMo-V2.6-Pro         x0.13
-Anthropic · Claude-3.7-Sonnet
+Auto
+DeepSeek-V4.1-Flash                     ← 直连账号，不带后缀
+WorkBuddy 快速            · 扣积分 x0.15
+WorkBuddy 均衡            · 扣积分 x0.50
+DeepSeek-V4.1-Flash       · 扣积分 x0.11   ← 同一个模型，WorkBuddy 账号
+DeepSeek-V4-Pro           · 扣积分 x0.51
+混元 Hy4 Preview [ctrl]   · 扣积分 x0.29
+混元 Hy4 Preview [exp]    · 扣积分 x0.29
+混元 Hy4 Preview [x]      · 扣积分 x0.29
+智谱 GLM-5.4              · 扣积分 x0.69
+月之暗面 Kimi-K3          · 扣积分 x1.62
+MiniMax M2.5              · 扣积分 x0.18
+阶跃星辰 Step-5           · 扣积分 x0.33
+小米 MiMo-V2.6-Pro        · 扣积分 x0.13
 ```
 
 规则：
 
-- 厂家前缀覆盖 DeepSeek、混元、智谱、月之暗面、MiniMax、阶跃星辰、小米、可灵、Anthropic；WorkBuddy 自己的路由档（快速/均衡/极致/quick-answer）标 `WorkBuddy`。
-- 上游三个 `hy4-preview-*` 同名同价，用 slug 尾段加 `[ctrl]` / `[exp]` / `[x]` 区分，否则选择器里是三条一模一样的「Hy4 preview」。
-- 大小写统一：`deepseek-r1` → `R1`、`v3` → `V3`、`3b` → `3B`。
+- **账号分组靠后缀**：WorkBuddy 的条目统一带 `· 扣积分`，直连账号（当前是 `custom` 的 DeepSeek）不带；直连条目排在 `Auto` 之后，WorkBuddy 整块紧随其后。
+- Codex 目录以 `slug` 为唯一键，同一个模型 ID 无法同时挂两个账号；所以「DeepSeek 账号的 V4.1-Flash」和「WorkBuddy 的 V4.1-Flash」只能有一个 slug，靠后缀区分计费来源。
+- WorkBuddy 块内按厂家聚成连续段：DeepSeek → 混元 → 智谱 → 月之暗面 → MiniMax → 阶跃星辰 → 小米 → 可灵 → Anthropic。
+- 上游三个 `hy4-preview-*` 同名同价，用 slug 尾段加 `[ctrl]` / `[exp]` / `[x]` 区分。
+- 大小写统一：`deepseek-r1` → `R1`、`v3` → `V3`、`3b` → `3B`；补全类模型（codewise / completion / wb-lite）标成 `visibility: hide`，不占选择器。
 - 倍率仍然是相对基准价的倍数，不是折扣。`auto` 是 Codex profile 里的默认模型，由 WorkBuddy 侧路由。
 
 ## Codex 里的 MCP：为什么只有资源、没有工具

@@ -1,6 +1,6 @@
 {
   "name": "codex-connect-workbuddy",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Use WorkBuddy models and credits inside Codex through a local Responses-to-chat bridge: account pool, credit balance, daily check-in, and MCP resources.",
   "author": {
     "name": "6qfjfhcz",

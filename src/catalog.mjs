@@ -120,6 +120,22 @@ const VENDOR_RULES = [
   { test: /^(auto|fast-model|balanced-model|deep-model|quick-answer|completion|codewise|wb-lite)/i, label: 'WorkBuddy', strip: null },
 ];
 
+/** 块内顺序：先 WorkBuddy 档位，再 DeepSeek、混元、智谱…，补全类模型排最后。 */
+const VENDOR_ORDER = ['DeepSeek', '混元', '智谱', '月之暗面', 'MiniMax', '阶跃星辰', '小米', '可灵', 'Anthropic'];
+const TIER_IDS = new Set(['fast-model', 'balanced-model', 'deep-model', 'quick-answer']);
+const INTERNAL_RE = /^(completion-gf|codewise-|wb-lite)/i;
+
+function vendorRank(label) {
+  const index = VENDOR_ORDER.indexOf(label);
+  return index === -1 ? VENDOR_ORDER.length : index;
+}
+
+function itemRank(item) {
+  if (TIER_IDS.has(item.model.id)) return 0;
+  if (INTERNAL_RE.test(item.model.id)) return 90;
+  return 1 + vendorRank(item.label);
+}
+
 export function vendorLabel(id, name = '') {
   for (const rule of VENDOR_RULES) {
     if (rule.test.test(id) || rule.test.test(name)) {
@@ -169,6 +185,12 @@ export function toCatalogEntry(model, template, priority, displayName) {
 
   entry.input_modalities = model.supportsImages ? ['text', 'image'] : ['text'];
 
+  // 补全类模型（codewise / completion / wb-lite）不能当聊天模型用，
+  // 上游标了 disabled 的也一样，别让它们占选择器。
+  if (model.disabled === true || INTERNAL_RE.test(model.id)) {
+    entry.visibility = 'hide';
+  }
+
   if (model.supportsReasoning === false) {
     entry.supported_reasoning_levels = [];
     entry.default_reasoning_level = null;
@@ -214,33 +236,48 @@ export async function buildCatalog({ keepExisting = true, templatePath } = {}) {
   const template = await loadTemplate(templatePath);
 
   const items = [];
-  let priority = 1;
   for (const m of config.models) {
     if (typeof m?.id !== 'string' || m.id === '') continue;
 
     const { label, base } = vendorLabel(m.id, m.name);
-    const modelName = prettyModelName(base);
-    const prefix = label ? `${label} · ${modelName}` : modelName;
-    items.push({ model: m, prefix, credits: m.credits ?? '', priority });
-    priority += 1;
+    let modelName = prettyModelName(base);
+    // 英文厂家用连字符（DeepSeek-V4.1-Flash），中文厂家和 WorkBuddy 用空格。
+    if (label && /^[\x20-\x7e]+$/u.test(label) && label !== 'WorkBuddy') {
+      modelName = modelName.replace(/\s+/g, '-');
+    }
+    const joiner = label && /^[\x20-\x7e]+$/u.test(label) && label !== 'WorkBuddy' ? '-' : ' ';
+    items.push({
+      model: m,
+      label,
+      base: label ? `${label}${joiner}${modelName}` : modelName,
+      credits: m.credits ?? '',
+      order: items.length,
+    });
   }
 
   // 先按「含倍率的完整名字」统计重名：倍率不同（Hy4 flash x0.00 / x0.03）
   // 本身就能区分；真正的重名是三个 hy4-preview，倍率一样、名字一样。
-  const fullNames = items.map((it) => (it.credits ? `${it.prefix} ${it.credits}` : it.prefix));
+  const fullNames = items.map((it) => (it.credits ? `${it.base} ${it.credits}` : it.base));
   const nameCount = new Map();
   for (const n of fullNames) nameCount.set(n, (nameCount.get(n) ?? 0) + 1);
 
-  const models = [];
-  items.forEach((it, index) => {
-    const full = fullNames[index];
-    let display = it.prefix;
-    if (nameCount.get(full) > 1) {
+  const decorated = items.map((it, index) => {
+    let display = it.base;
+    if (nameCount.get(fullNames[index]) > 1) {
       const tag = variantTag(it.model.id) || String(index + 1);
-      display = `${it.prefix} [${tag}]`;
+      display = `${it.base} [${tag}]`;
     }
-    const fullName = it.credits ? `${display} ${it.credits}` : display;
-    models.push(toCatalogEntry(it.model, template, it.priority, fullName));
+    return { it, display };
+  });
+
+  // Auto 永远是第一行；其余 WorkBuddy 模型按厂家聚成连续块，
+  // 让 DeepSeek 的排一起、混元的排一起，和参考图的「一堆一堆」一致。
+  decorated.sort((a, b) => {
+    const aAuto = /^auto$/i.test(a.it.model.id);
+    const bAuto = /^auto$/i.test(b.it.model.id);
+    if (aAuto !== bAuto) return aAuto ? -1 : 1;
+    const rank = itemRank(a.it) - itemRank(b.it);
+    return rank !== 0 ? rank : a.it.order - b.it.order;
   });
 
   const upstreamIds = new Set(config.models.map((m) => m.id));
@@ -257,12 +294,35 @@ export async function buildCatalog({ keepExisting = true, templatePath } = {}) {
         for (const e of previous.models ?? []) {
           if (!e?.slug || upstreamIds.has(e.slug)) continue;
           if (carried.some((c) => c.slug === e.slug)) continue;
-          carried.push(e);
+          // 直连账号的 DeepSeek 显示名和 WorkBuddy 组保持同一种写法，
+          // 两组的区别只靠「· 扣积分」后缀，避免名字本身就不一致。
+          const displayName = String(e.display_name ?? e.slug).replace(
+            /^DeepSeek[-\s]+(.+)$/i,
+            (_m, rest) => `DeepSeek-${rest.replace(/\s+/g, '-')}`,
+          );
+          carried.push({ ...e, display_name: displayName });
         }
       } catch {
         /* 坏文件跳过 */
       }
     }
+  }
+
+  // WorkBuddy 的条目统一带「· 扣积分」，直连账号的条目不带 —— 这是 Codex
+  // 扁平选择器里唯一能表达「来自哪个账号」的位置。Auto 是默认路由，不加后缀。
+  const models = decorated.map(({ it, display }) => {
+    const isAuto = /^auto$/i.test(it.model.id);
+    const suffix = it.credits ? ` · 扣积分 ${it.credits}` : ' · 扣积分';
+    const displayName = isAuto ? 'Auto' : `${display}${suffix}`;
+    return toCatalogEntry(it.model, template, 0, displayName);
+  });
+
+  // 排序：Auto → 直连账号 → 其余 WorkBuddy。
+  let priority = 1;
+  if (models[0]?.slug === 'auto') models[0].priority = priority++;
+  for (const e of carried) e.priority = priority++;
+  for (const e of models) {
+    if (e.priority === 0) e.priority = priority++;
   }
 
   const merged = [...models.map((m) => ({ ...m, __ccb: true })), ...carried];
