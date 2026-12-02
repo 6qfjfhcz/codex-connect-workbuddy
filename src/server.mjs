@@ -21,6 +21,13 @@ const PORT = Number(process.env.PORT ?? 8799);
 const HOST = '127.0.0.1';
 const DEFAULT_MODEL = process.env.WORKBUDDY_MODEL ?? 'auto';
 
+process.on('uncaughtException', (error) => {
+  console.error('[ccb] uncaughtException', error?.stack ?? error);
+});
+process.on('unhandledRejection', (error) => {
+  console.error('[ccb] unhandledRejection', error?.stack ?? error);
+});
+
 /** 目录文件读不到时的兜底，保证 /v1/models 永远有东西返回。 */
 const FALLBACK_MODELS = [
   { id: 'auto', display_name: 'auto' },
@@ -84,10 +91,24 @@ async function handleResponses(req, res, body) {
   const wantsStream = body.stream === true;
   const id = `resp_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   const createdAt = Math.floor(Date.now() / 1000);
+  const abort = new AbortController();
+  let clientClosed = false;
+
+  res.on('error', (error) => {
+    console.error('[ccb] response error', error?.message ?? error);
+  });
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      clientClosed = true;
+      abort.abort();
+    }
+  });
 
   const chatBody = responsesToChat(body, DEFAULT_MODEL);
   const model = chatBody.model;
   const promptText = flatten(chatBody.messages);
+
+  console.error(`[ccb] responses model=${model} stream=${wantsStream} input=${Array.isArray(body.input) ? body.input.length : typeof body.input}`);
 
   if (process.env.CCB_LOG_TOOLS === '1') {
     const names = (Array.isArray(body.tools) ? body.tools : []).map((t) => t?.name ?? '?');
@@ -109,7 +130,17 @@ async function handleResponses(req, res, body) {
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
     });
-    const write = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    const write = (event, data) => {
+      if (clientClosed || res.writableEnded || res.destroyed) return false;
+      try {
+        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        return true;
+      } catch (error) {
+        clientClosed = true;
+        console.error('[ccb] response write failed', error?.message ?? error);
+        return false;
+      }
+    };
     stream = createStream({ id, model, createdAt, write });
     stream.start();
     headersSent = true;
@@ -119,12 +150,13 @@ async function handleResponses(req, res, body) {
     const result = await withFailover(
       async (credential) => {
         if (!wantsStream) {
-          return { mode: 'json', ...(await chatStream(chatBody, credential)) };
+          return { mode: 'json', ...(await chatStream(chatBody, credential, { signal: abort.signal })) };
         }
 
         let emitted = false;
         try {
           const upstream = await chatStream(chatBody, credential, {
+            signal: abort.signal,
             onDelta: (d) => {
               if (d.type !== 'text') return;
               startStream();
@@ -153,9 +185,14 @@ async function handleResponses(req, res, body) {
     }
     res.end();
   } catch (error) {
+    console.error(`[ccb] /v1/responses failed: ${error?.stack ?? error}`);
     if (headersSent) {
-      stream.fail(String(error?.message ?? error));
-      res.end();
+      if (!clientClosed) stream.fail(String(error?.message ?? error));
+      if (!res.writableEnded) res.end();
+      return;
+    }
+    if (clientClosed) {
+      if (!res.writableEnded) res.end();
       return;
     }
     return json(res, 502, { error: { message: String(error?.message ?? error), type: 'upstream_error' } });

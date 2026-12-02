@@ -380,6 +380,7 @@ export function classifyError(error) {
   const message = String(error?.message ?? '');
 
   if (error?.partial) return { action: 'stop', reason: '已经向客户端输出了内容，不能换号重放' };
+  if (error?.name === 'AbortError' || error?.code === 'ABORT_ERR') return { action: 'stop', reason: '客户端已断开' };
   if (status === 400 || status === 404 || status === 422) return { action: 'stop', reason: '请求本身有问题，换号无用' };
   if (status === 401 || status === 403) return { action: 'refresh', reason: '登录态失效' };
   if (status === 429 || code === 6004 || /usage exceeds|frequency limit|排队/.test(message)) {

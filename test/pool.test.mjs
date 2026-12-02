@@ -59,6 +59,7 @@ test('classifyError：400 不换号，401 续期，429 冷却', () => {
   assert.equal(classifyError({ status: 429 }).action, 'cooldown');
   assert.equal(classifyError({ status: 500 }).action, 'cooldown');
   assert.equal(classifyError({ status: 429, partial: true }).action, 'stop');
+  assert.equal(classifyError({ name: 'AbortError' }).action, 'stop');
 });
 
 test('pickOrder：先跳过冷却，再用快过期的，大包垫后', async () => {
