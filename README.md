@@ -111,17 +111,29 @@ ccb mcp                   # 以 stdio 方式跑 MCP 服务器
 
 ## 模型与倍率
 
-`src/catalog.mjs --apply` 拉上游 `https://copilot.tencent.com/v3/config`，把 58 个模型写成 Codex 的 `model_catalog_json`，显示名带倍率，例如：
+`src/catalog.mjs --apply` 拉上游 `https://copilot.tencent.com/v3/config`，把 58 个模型写成 Codex 的 `model_catalog_json`，显示名统一成「厂家 · 模型 倍率」：
 
 ```
-GLM-5.4            x0.69
-GLM-5.3-Flash      x0.08
-快速                x0.15
-极致                x1.00
-auto                —
+WorkBuddy · Auto
+WorkBuddy · 快速             x0.15
+混元 · Hy4 Preview [ctrl]    x0.29
+混元 · Hy4 Preview [exp]     x0.29
+混元 · Hy4 Preview [x]       x0.29
+DeepSeek · V4.1-Flash        x0.11
+智谱 · GLM-5.4               x0.69
+月之暗面 · Kimi-K3           x1.62
+MiniMax · M2.5               x0.18
+阶跃星辰 · Step-5            x0.33
+小米 · MiMo-V2.6-Pro         x0.13
+Anthropic · Claude-3.7-Sonnet
 ```
 
-倍率是相对基准价的倍数，不是折扣。`auto` 是 Codex profile 里的默认模型，由 WorkBuddy 侧路由。
+规则：
+
+- 厂家前缀覆盖 DeepSeek、混元、智谱、月之暗面、MiniMax、阶跃星辰、小米、可灵、Anthropic；WorkBuddy 自己的路由档（快速/均衡/极致/quick-answer）标 `WorkBuddy`。
+- 上游三个 `hy4-preview-*` 同名同价，用 slug 尾段加 `[ctrl]` / `[exp]` / `[x]` 区分，否则选择器里是三条一模一样的「Hy4 preview」。
+- 大小写统一：`deepseek-r1` → `R1`、`v3` → `V3`、`3b` → `3B`。
+- 倍率仍然是相对基准价的倍数，不是折扣。`auto` 是 Codex profile 里的默认模型，由 WorkBuddy 侧路由。
 
 ## Codex 里的 MCP：为什么只有资源、没有工具
 
@@ -178,7 +190,7 @@ test/                            单测（translate / pool / config-write）
 ## 开发
 
 ```powershell
-node --test test/          # 14 项单测
+node --test test/          # 18 项单测
 node src/doctor.mjs --online
 PORT=8800 node src/server.mjs
 ```

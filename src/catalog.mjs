@@ -101,13 +101,59 @@ export async function loadTemplate(existingPath = path.join(defaultCodexHome(), 
   };
 }
 
+/**
+ * 厂家标签。选择器只有一行文字，所以把厂家放在模型名前，用「·」隔开：
+ *   DeepSeek · V4.1 Flash x0.11
+ *   混元 · Hy4 Preview [ctrl] x0.29
+ * 同名模型（上游有三个 hy4-preview 变体）再用 slug 尾段区分。
+ */
+const VENDOR_RULES = [
+  { test: /^deepseek/i, label: 'DeepSeek', strip: /^deepseek[\s_-]*/i },
+  { test: /^(hunyuan|hy4)/i, label: '混元', strip: /^hunyuan[\s_-]*/i },
+  { test: /^glm/i, label: '智谱', strip: null },
+  { test: /^kimi/i, label: '月之暗面', strip: null },
+  { test: /^minimax/i, label: 'MiniMax', strip: /^minimax[\s_-]*/i },
+  { test: /^step/i, label: '阶跃星辰', strip: null },
+  { test: /^(mimo|xiaomi)/i, label: '小米', strip: /^xiaomi[\s_-]*/i },
+  { test: /^kling/i, label: '可灵', strip: /^kling[\s_-]*/i },
+  { test: /^(claude|default-1\.)/i, label: 'Anthropic', strip: null },
+  { test: /^(auto|fast-model|balanced-model|deep-model|quick-answer|completion|codewise|wb-lite)/i, label: 'WorkBuddy', strip: null },
+];
+
+export function vendorLabel(id, name = '') {
+  for (const rule of VENDOR_RULES) {
+    if (rule.test.test(id) || rule.test.test(name)) {
+      let base = String(name || id).trim();
+      if (rule.strip) base = base.replace(rule.strip, '');
+      base = base.replace(/^[\s·-]+/u, '').trim();
+      return { label: rule.label, base: base || name || id };
+    }
+  }
+  return { label: '', base: String(name || id).trim() };
+}
+
+/** 同名时从 slug 里取一个有意义的尾段，例如 hy4-preview-ctrl → ctrl。 */
+function variantTag(id) {
+  const parts = String(id).split(/[-_]/).filter(Boolean);
+  return parts.length > 1 ? parts[parts.length - 1] : '';
+}
+
+/** 上游名字大小写很随意：r1 / v3 / 3b / flash。统一成能读的样子。 */
+export function prettyModelName(name) {
+  return String(name)
+    .replace(/\b([a-z])(?=\d)/g, (c) => c.toUpperCase())
+    .replace(/(\d)b\b/g, '$1B')
+    .replace(/(^|[\s-])([a-z])/g, (_m, p, c) => p + c.toUpperCase());
+}
+
 /** 上游模型 → Codex 目录条目。 */
-export function toCatalogEntry(model, template, priority) {
+export function toCatalogEntry(model, template, priority, displayName) {
   const entry = structuredClone(template);
 
   entry.slug = model.id;
   // 倍率就挂在显示名后面，这是选择器里唯一能塞进信息的地方。
-  entry.display_name = model.credits ? `${model.name} ${model.credits}` : model.name;
+  entry.display_name =
+    displayName ?? (model.credits ? `${model.name} ${model.credits}` : model.name);
   entry.description = model.descriptionZh ?? model.descriptionEn ?? '';
   entry.priority = priority;
 
@@ -167,13 +213,35 @@ export async function buildCatalog({ keepExisting = true, templatePath } = {}) {
   const config = await fetchConfig(credential);
   const template = await loadTemplate(templatePath);
 
-  const models = [];
+  const items = [];
   let priority = 1;
   for (const m of config.models) {
     if (typeof m?.id !== 'string' || m.id === '') continue;
-    models.push(toCatalogEntry(m, template, priority));
+
+    const { label, base } = vendorLabel(m.id, m.name);
+    const modelName = prettyModelName(base);
+    const prefix = label ? `${label} · ${modelName}` : modelName;
+    items.push({ model: m, prefix, credits: m.credits ?? '', priority });
     priority += 1;
   }
+
+  // 先按「含倍率的完整名字」统计重名：倍率不同（Hy4 flash x0.00 / x0.03）
+  // 本身就能区分；真正的重名是三个 hy4-preview，倍率一样、名字一样。
+  const fullNames = items.map((it) => (it.credits ? `${it.prefix} ${it.credits}` : it.prefix));
+  const nameCount = new Map();
+  for (const n of fullNames) nameCount.set(n, (nameCount.get(n) ?? 0) + 1);
+
+  const models = [];
+  items.forEach((it, index) => {
+    const full = fullNames[index];
+    let display = it.prefix;
+    if (nameCount.get(full) > 1) {
+      const tag = variantTag(it.model.id) || String(index + 1);
+      display = `${it.prefix} [${tag}]`;
+    }
+    const fullName = it.credits ? `${display} ${it.credits}` : display;
+    models.push(toCatalogEntry(it.model, template, it.priority, fullName));
+  });
 
   const upstreamIds = new Set(config.models.map((m) => m.id));
   const carried = [];
