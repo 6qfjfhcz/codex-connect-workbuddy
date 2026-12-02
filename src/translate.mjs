@@ -41,6 +41,29 @@ export function responsesToChat(body, fallbackModel) {
       : SYSTEM_FALLBACK;
   messages.push({ role: 'system', content: instructions });
 
+  /**
+   * 把一次 function_call 挂到上一条 assistant 消息上。
+   *
+   * Codex 的 Responses 历史里，文本和工具调用是分开的 item：
+   *   assistant text -> function_call A -> function_call B -> tool A -> tool B
+   * 上游 Chat Completions 要求这些调用属于同一条 assistant 消息：
+   *   assistant(content + tool_calls A,B) -> tool A -> tool B
+   * 如果每条 function_call 都新起一条 assistant 消息，上游会报
+   * “tool calls and tool results do not match”。
+   */
+  const pushToolCall = (call) => {
+    const last = messages[messages.length - 1];
+    if (last?.role === 'assistant' && Array.isArray(last.tool_calls)) {
+      last.tool_calls.push(call);
+      return;
+    }
+    if (last?.role === 'assistant' && !last.tool_calls && (last.content ?? '') !== '') {
+      last.tool_calls = [call];
+      return;
+    }
+    messages.push({ role: 'assistant', content: '', tool_calls: [call] });
+  };
+
   const input = body.input;
 
   if (typeof input === 'string') {
@@ -50,22 +73,16 @@ export function responsesToChat(body, fallbackModel) {
       if (!item || typeof item !== 'object') continue;
 
       if (item.type === 'function_call') {
-        messages.push({
-          role: 'assistant',
-          content: '',
-          tool_calls: [
-            {
-              id: item.call_id ?? 'call_0',
-              type: 'function',
-              function: {
-                name: item.name ?? '',
-                arguments:
-                  typeof item.arguments === 'string'
-                    ? item.arguments
-                    : JSON.stringify(item.arguments ?? {}),
-              },
-            },
-          ],
+        pushToolCall({
+          id: item.call_id ?? 'call_0',
+          type: 'function',
+          function: {
+            name: item.name ?? '',
+            arguments:
+              typeof item.arguments === 'string'
+                ? item.arguments
+                : JSON.stringify(item.arguments ?? {}),
+          },
         });
         continue;
       }
@@ -84,7 +101,17 @@ export function responsesToChat(body, fallbackModel) {
         const role =
           item.role === 'assistant' ? 'assistant' : item.role === 'system' ? 'system' : 'user';
         const text = contentToText(item.content);
-        if (text !== '') messages.push({ role, content: text });
+        if (text !== '') {
+          const last = messages[messages.length - 1];
+          // 同一条 assistant 消息的文字和 tool_calls 合并，避免连续两条 assistant。
+          if (role === 'assistant' && last?.role === 'assistant' && !last.tool_calls && last.content === '') {
+            last.content = text;
+          } else if (role === 'assistant' && last?.role === 'assistant' && !last.tool_calls) {
+            last.content = `${last.content}\n${text}`;
+          } else {
+            messages.push({ role, content: text });
+          }
+        }
       }
     }
   }

@@ -41,6 +41,29 @@ test('responsesToChat 保留工具调用历史顺序', () => {
   assert.equal(chat.max_tokens, 128);
 });
 
+test('responsesToChat 把同一条 assistant 的文字和多个工具调用合并', () => {
+  const chat = responsesToChat(
+    {
+      instructions: '你是助手',
+      input: [
+        { type: 'message', role: 'user', content: '看看项目' },
+        { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '我先看目录。' }] },
+        { type: 'function_call', call_id: 'call_a', name: 'exec_command', arguments: '{"cmd":"dir"}' },
+        { type: 'function_call', call_id: 'call_b', name: 'exec_command', arguments: '{"cmd":"cd"}' },
+        { type: 'function_call_output', call_id: 'call_a', output: 'A' },
+        { type: 'function_call_output', call_id: 'call_b', output: 'B' },
+      ],
+    },
+    'auto',
+  );
+
+  const assistants = chat.messages.filter((m) => m.role === 'assistant');
+  assert.equal(assistants.length, 1);
+  assert.equal(assistants[0].content, '我先看目录。');
+  assert.deepEqual(assistants[0].tool_calls.map((c) => c.id), ['call_a', 'call_b']);
+  assert.deepEqual(chat.messages.filter((m) => m.role === 'tool').map((m) => m.tool_call_id), ['call_a', 'call_b']);
+});
+
 test('responsesToChat 缺 instructions 时给系统兜底，不产生空消息', () => {
   const chat = responsesToChat({ input: [{ type: 'message', role: 'user', content: '你好' }] }, 'glm-5.4');
   assert.equal(chat.model, 'glm-5.4');
