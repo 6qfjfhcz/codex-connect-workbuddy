@@ -300,10 +300,12 @@ export async function buildCatalog({ keepExisting = true, templatePath } = {}) {
           if (carried.some((c) => c.slug === e.slug)) continue;
           // 直连账号的 DeepSeek 显示名和 WorkBuddy 组保持同一种写法，
           // 两组的区别只靠「· 扣积分」后缀，避免名字本身就不一致。
-          const displayName = String(e.display_name ?? e.slug).replace(
-            /^DeepSeek[-\s]+(.+)$/i,
-            (_m, rest) => `DeepSeek-${rest.replace(/\s+/g, '-')}`,
-          );
+          const displayName =
+            String(e.display_name ?? e.slug)
+              .replace(
+                /^DeepSeek[-\s]+(.+)$/i,
+                (_m, rest) => `DeepSeek-${rest.replace(/\s+/g, '-')}`,
+              ) + '（直连）';
           carried.push({ ...e, display_name: displayName });
         }
       } catch {
