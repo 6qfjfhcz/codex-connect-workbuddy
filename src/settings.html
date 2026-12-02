@@ -280,13 +280,14 @@
       return;
     }
     creditsByUid = new Map();
+    renderAccounts();
     try {
       const credits = await api('/credits?all=1');
       for (const item of credits.items || []) creditsByUid.set(item.uid, item);
+      renderAccounts();
     } catch (e) {
-      /* 余额拿不到不影响账号列表 */
+      /* 余额拿不到不影响账号列表，保留 /accounts 里的缓存值 */
     }
-    renderAccounts();
   }
 
   function renderAccounts() {
